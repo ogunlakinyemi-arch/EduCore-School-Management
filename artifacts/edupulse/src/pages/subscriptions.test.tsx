@@ -11,14 +11,17 @@ const state = vi.hoisted(() => ({
   subscriptions: [] as any[],
   paymentResponse: null as any,
   paymentQueryOptions: null as any,
+  uncertainAttempts: [] as any[],
   checkout: vi.fn(),
   getPayment: vi.fn(),
   verify: vi.fn(),
+  reconcile: vi.fn(),
   invalidateQueries: vi.fn(),
 }));
 
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: state.invalidateQueries }),
+  useQuery: () => ({ data: { attempts: state.uncertainAttempts }, isLoading: false, isError: false, refetch: vi.fn() }),
   useMutation: ({ mutationFn }: { mutationFn: (args: any) => Promise<unknown> }) => ({
     mutateAsync: (args: any) => mutationFn(args),
     isPending: false,
@@ -43,6 +46,9 @@ vi.mock('@workspace/api-client-react', () => ({
   useGetAuthorizedContext: () => ({ data: { user:{id:88},isPlatformOwner: state.owner, roles: state.roles } }),
   useListSubscriptions: () => ({ data: state.subscriptions, isLoading: false, isError: false, refetch: vi.fn() }),
   useVerifyStudentSubscriptionPayment: () => ({ mutateAsync: (args: unknown) => state.verify(args), isPending: false }),
+  getListUncertainDirectStudentAttemptsQueryKey: () => ['/api/platform/direct-student-live/uncertain-attempts'],
+  listUncertainDirectStudentAttempts: vi.fn(async () => ({ attempts: state.uncertainAttempts })),
+  reconcileDirectStudentAttempt: (...args: any[]) => state.reconcile(...args),
 }));
 
 vi.mock('@/components/shared', () => ({
@@ -132,9 +138,11 @@ beforeEach(() => {
   state.subscriptions = [subscription];
   state.paymentResponse = null;
   state.paymentQueryOptions = null;
+  state.uncertainAttempts = [];
   state.checkout = vi.fn();
   state.getPayment = vi.fn(async () => ({ payment: payment(), subscription: {}, allocations: [], activated: false }));
   state.verify = vi.fn(async () => ({ payment: payment(), subscription: {}, allocations: [], activated: false }));
+  state.reconcile = vi.fn(async () => ({ id: 12, reference: 'SCV4_live_test_reference_1234', state: 'PENDING', checkoutUrl: null }));
   state.invalidateQueries = vi.fn();
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -163,6 +171,25 @@ describe('trusted student-subscription payment workflow', () => {
     await act(async () => root.render(<SubscriptionsRoute />));
     expect(host.querySelector('[data-testid="owner-subscription-shortcut"]')).toBeNull();
     expect(host.querySelector('#free-academic-terms')).toBeNull();
+    expect(host.querySelector('[data-testid="owner-direct-payment-reconciliation"]')).toBeNull();
+  });
+
+  it('lets only the Owner verify a listed existing direct payment and shows pending confirmation', async () => {
+    state.owner = true;
+    state.roles = [{ role: 'PLATFORM_OWNER', schoolId: null, status: 'ACTIVE' }];
+    state.uncertainAttempts = [{
+      id: 12, reference: 'SCV4_live_test_reference_1234', state: 'PENDING', providerTransactionId: '901',
+      schoolId: 7, schoolName: 'Example School', studentId: 31, studentName: 'Ari Learner',
+      termId: 4, termName: 'Second Term', amountMinor: 320000, createdAt: '2026-11-28T00:00:00.000Z',
+    }];
+    await act(async () => root.render(<SubscriptionsRoute />));
+    expect(host.textContent).toContain('Uncertain student payments');
+    expect(host.textContent).toContain('does not create a checkout or charge the student again');
+    const button=host.querySelector<HTMLButtonElement>('[data-testid="button-reconcile-direct-12"]')!;
+    await act(async () => button.click());
+    expect(state.reconcile).toHaveBeenCalledWith(12,{transactionId:'901'});
+    expect(state.checkout).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('still reports this attempt as pending');
   });
 
   it('does not accept Flutterwave success status as payment and sends the contract payload only after server lookup', async () => {

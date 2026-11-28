@@ -8,14 +8,14 @@ import { previewStudentNfcReconciliation } from "./student-nfc-reconciliation";
 import type { StudentSubscriptionSqlPool } from "../lib/student-subscription-billing";
 import {inspectDirectReleaseSchema,findApprovedDirectReview} from "./direct-student-live-release";
 import {initialStudentFreePeriod,readStudentRollout} from "./student-platform-rollout";
-import {appendFinancialHistory,requireFinancialActor,transitionDirectAttempt} from "./financial-history-writes";
+import {appendFinancialHistory,FinancialWriteBlocked,requireFinancialActor,transitionDirectAttempt} from "./financial-history-writes";
 import {accrueVerifiedSubscriptionBro} from "./verified-subscription-bro-accrual";
 import {activeAllocationPredicate} from "./current-payment-evidence";
 type Db=Awaited<ReturnType<StudentSubscriptionSqlPool["connect"]>>;
 export class DirectPaymentBlocked extends Error{
   constructor(public readonly code:string,public readonly statusCode=409){super(code);}
 }
-const block=(code:string):never=>{throw new DirectPaymentBlocked(code);};
+const block=(code:string,statusCode=409):never=>{throw new DirectPaymentBlocked(code,statusCode);};
 export const directAllocation=Object.freeze({amountMinor:320000,platformGrossMinor:320000,schoolShareMinor:0,broShareMinor:0,currency:"NGN"});
 type Scope={schoolId:number;studentId:number;termId:number};
 type Dependencies={env?:NodeJS.ProcessEnv;fetcher?:typeof fetch;report?:typeof previewStudentNfcReconciliation};
@@ -23,6 +23,63 @@ const view=(a:any)=>({id:Number(a.id),reference:a.reference,state:a.state,
   checkoutUrl:a.state==="READY"?a.checkout_url:null});
 async function event(c:Db,id:number,kind:string,actorId:number|null,details:object={}){
   await appendFinancialHistory(c,"event",[id,kind,actorId,JSON.stringify(details)]);
+}
+async function assertDirectOwner(c:Db,actorId:number){
+  try{await requireFinancialActor(c,actorId);}
+  catch(error){
+    if(error instanceof FinancialWriteBlocked)throw new DirectPaymentBlocked("OWNER_ACCESS_REQUIRED",403);
+    throw error;
+  }
+}
+/** Owner-only read of attempts whose provider outcome still needs confirmation. */
+export async function listUncertainDirectStudentAttempts(pool:StudentSubscriptionSqlPool,actorId:number){
+  const c=await pool.connect();
+  try{
+    await c.query("BEGIN");
+    await assertDirectOwner(c,actorId);
+    const rows=(await c.query(`SELECT a.id,a.reference,a.state,a.provider_transaction_id,o.school_id,
+        COALESCE(to_jsonb(sc)->>'name','School #'||sc.id::text) AS school_name,
+        o.student_id,COALESCE(NULLIF(concat_ws(' ',to_jsonb(st)->>'first_name',to_jsonb(st)->>'last_name'),''),
+          'Student #'||st.id::text) AS student_name,o.academic_term_id,t.name AS term_name,
+        o.amount_minor,a.created_at
+      FROM student_direct_live_attempts a
+      JOIN student_direct_live_obligations o ON o.id=a.obligation_id
+      JOIN schools sc ON sc.id=o.school_id
+      JOIN students st ON st.id=o.student_id AND st.school_id=o.school_id
+      JOIN academic_terms t ON t.id=o.academic_term_id AND t.school_id=o.school_id
+      WHERE a.state IN ('UNKNOWN','PENDING') AND o.amount_minor=320000
+      ORDER BY a.created_at ASC,a.id ASC LIMIT 100`)).rows;
+    await c.query("COMMIT");
+    return rows.map(r=>({id:Number(r.id),reference:r.reference,state:r.state,
+      providerTransactionId:r.provider_transaction_id??null,schoolId:Number(r.school_id),schoolName:r.school_name,
+      studentId:Number(r.student_id),studentName:r.student_name,termId:Number(r.academic_term_id),
+      termName:r.term_name,amountMinor:Number(r.amount_minor),createdAt:new Date(r.created_at).toISOString()}));
+  }catch(error){await c.query("ROLLBACK").catch(()=>undefined);throw error;}
+  finally{c.release();}
+}
+/** Reconcile an existing reference only; this path has no provider checkout call. */
+export async function reconcileUncertainDirectStudentPayment(pool:StudentSubscriptionSqlPool,input:{
+  attemptId:number;transactionId:string;actorId:number;
+},deps:Dependencies={}){
+  if(!Number.isSafeInteger(input.attemptId)||input.attemptId<=0)block("INVALID_ATTEMPT_ID");
+  if(!/^[1-9][0-9]{0,15}$/.test(input.transactionId)
+    ||!Number.isSafeInteger(Number(input.transactionId)))block("INVALID_TRANSACTION_ID",400);
+  const c=await pool.connect();
+  let reference:string;
+  try{
+    await c.query("BEGIN");
+    await assertDirectOwner(c,input.actorId);
+    const row=(await c.query(`SELECT a.reference FROM student_direct_live_attempts a
+      WHERE a.id=$1 AND (
+        (a.state IN ('UNKNOWN','PENDING') AND (a.provider_transaction_id IS NULL OR a.provider_transaction_id=$2))
+        OR (a.state IN ('PAID','FAILED') AND a.provider_transaction_id=$2)
+      ) FOR SHARE OF a`,[input.attemptId,input.transactionId])).rows[0];
+    if(!row)block("DIRECT_ATTEMPT_NOT_RECONCILABLE",404);
+    reference=row.reference;
+    await c.query("COMMIT");
+  }catch(error){await c.query("ROLLBACK").catch(()=>undefined);throw error;}
+  finally{c.release();}
+  return verifyDirectStudentPayment(pool,{reference,transactionId:input.transactionId,actorId:input.actorId},deps);
 }
 /** No provider access, conversion or writes. Fresh evidence is checked before each new POST. */
 export async function directStudentReadiness(pool:StudentSubscriptionSqlPool,scope:Scope,deps:Dependencies={}){
@@ -158,6 +215,7 @@ export async function verifyDirectStudentPayment(pool:StudentSubscriptionSqlPool
   c=await pool.connect();
   try{
     await beginFinancialTransaction(c);
+    if(input.actorId!==null)await assertDirectOwner(c,input.actorId);
     // Match policy/accrual lock order before taking the attempt lock, including
     // duplicate successful events. This avoids Owner accrual/verification deadlocks.
     if(facts.status==="successful")await c.query("SELECT pg_advisory_xact_lock(310031,1)");

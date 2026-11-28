@@ -30660,6 +30660,52 @@ export const CreateAssistedDirectStudentCheckoutResponse = zod.object({
 })
 
 
+/**
+ * Active global Owner only. Lists existing UNKNOWN/PENDING student attempts; never creates a checkout.
+ */
+export const ListUncertainDirectStudentAttemptsResponse = zod.object({
+  "attempts": zod.array(zod.object({
+  "id": zod.number().int(),
+  "reference": zod.string(),
+  "state": zod.enum(['UNKNOWN', 'PENDING']),
+  "providerTransactionId": zod.string().nullable(),
+  "schoolId": zod.number().int(),
+  "schoolName": zod.string(),
+  "studentId": zod.number().int(),
+  "studentName": zod.string(),
+  "termId": zod.number().int(),
+  "termName": zod.string(),
+  "amountMinor": zod.literal(320000),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * Active global Owner only. Independently verifies the supplied transaction for an existing attempt; never creates a checkout.
+ */
+
+
+
+export const ReconcileDirectStudentAttemptParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const reconcileDirectStudentAttemptBodyTransactionIdRegExp = new RegExp('^[1-9][0-9]{0,15}$');
+
+
+export const ReconcileDirectStudentAttemptBody = zod.object({
+  "transactionId": zod.string().regex(reconcileDirectStudentAttemptBodyTransactionIdRegExp)
+})
+
+export const ReconcileDirectStudentAttemptResponse = zod.object({
+  "id": zod.number().int(),
+  "reference": zod.string(),
+  "state": zod.string(),
+  "checkoutUrl": zod.string().nullable()
+})
+
+
 export const VerifyDirectStudentLiveCallbackQueryParams = zod.object({
   "tx_ref": zod.coerce.string(),
   "transaction_id": zod.coerce.string()

@@ -23,6 +23,7 @@ import {
 } from '@/components/shared';
 import { Link } from 'wouter';
 import { PlatformPaymentForm } from '@/components/assisted-nfc-payment';
+import {OwnerDirectStudentPaymentReconciliation} from '@/components/owner-direct-student-payment-reconciliation';
 import { StudentNfcObligationsPanel, StudentNfcFamilyPage } from '@/components/student-nfc-obligations';
 import { useGetAuthorizedContext } from '@workspace/api-client-react';
 import {
@@ -691,6 +692,7 @@ export function SubscriptionsRoute() {
       </nav>
     )}
     <SubscriptionsPage />
+    {context?.isPlatformOwner===true&&<OwnerDirectStudentPaymentReconciliation key={`owner-direct-payment-reconciliation-${context?.user?.id??'unknown'}`} />}
     {context?.isPlatformOwner===true&&<OwnerFreeAcademicTerms key={`owner-free-terms-${context?.user?.id ?? 'unknown'}`} />}
     {schoolAdmin&&<PlatformPaymentForm key={`${context?.user?.id}:${schoolId}`} schoolId={schoolId!} identity={String(context?.user?.id)} />}
     <div className="mt-6"><StudentNfcObligationsPanel schoolId={context?.isPlatformOwner?undefined:schoolId} canSeeSplit manageReturn={false} /></div>

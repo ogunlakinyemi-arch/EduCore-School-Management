@@ -119,6 +119,50 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/DirectStudentAttempt'}
         '409': {description: "Bank credit, rule, reconciliation or current attempt requires review"}
+  /platform/direct-student-live/uncertain-attempts:
+    get:
+      operationId: listUncertainDirectStudentAttempts
+      tags: [subscriptions]
+      description: Active global Owner only. Lists existing UNKNOWN/PENDING student attempts; never creates a checkout.
+      responses:
+        '200':
+          description: Existing uncertain direct student attempts requiring independent provider verification.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [attempts]
+                properties:
+                  attempts:
+                    type: array
+                    items: {$ref: '#/components/schemas/UncertainDirectStudentAttempt'}
+        '401': {description: Authentication required}
+        '403': {description: Active global Owner required}
+        '503': {description: Owner reconciliation data is unavailable}
+  /platform/direct-student-live/attempts/{id}/reconcile:
+    post:
+      operationId: reconcileDirectStudentAttempt
+      tags: [subscriptions]
+      description: Active global Owner only. Independently verifies the supplied transaction for an existing attempt; never creates a checkout.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DirectStudentReconciliationInput'}
+      responses:
+        '200':
+          description: Existing attempt status after independent provider verification.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DirectStudentAttempt'}
+        '400': {description: Invalid attempt or transaction ID}
+        '401': {description: Authentication required}
+        '403': {description: Active global Owner required}
+        '404': {description: Attempt is unavailable for reconciliation}
+        '409': {description: Provider evidence conflicts with the existing attempt}
+        '503': {description: Schema or independent provider verification is unavailable}
   /flutterwave/direct-student/callback:
     get:
       operationId: verifyDirectStudentLiveCallback
@@ -157,3 +201,25 @@ components:
         reference: {type: string}
         state: {type: string}
         checkoutUrl: {type: [string, 'null']}
+    UncertainDirectStudentAttempt:
+      type: object
+      required: [id, reference, state, providerTransactionId, schoolId, schoolName, studentId, studentName, termId, termName, amountMinor, createdAt]
+      properties:
+        id: {type: integer}
+        reference: {type: string}
+        state: {type: string, enum: [UNKNOWN, PENDING]}
+        providerTransactionId: {type: [string, 'null']}
+        schoolId: {type: integer}
+        schoolName: {type: string}
+        studentId: {type: integer}
+        studentName: {type: string}
+        termId: {type: integer}
+        termName: {type: string}
+        amountMinor: {type: integer, enum: [320000]}
+        createdAt: {type: string, format: date-time}
+    DirectStudentReconciliationInput:
+      type: object
+      additionalProperties: false
+      required: [transactionId]
+      properties:
+        transactionId: {type: string, pattern: '^[1-9][0-9]{0,15}$'}

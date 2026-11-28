@@ -268,6 +268,7 @@ import type {
   DirectReleaseReviewInput,
   DirectStudentAssistanceInput,
   DirectStudentAttempt,
+  DirectStudentReconciliationInput,
   DirectStudentScope,
   DiscrepancyResolutionInput,
   DispatchFieldSmsCampaignBody,
@@ -590,6 +591,7 @@ import type {
   ListTransportRequestsParams,
   ListTransportRouteStaffParams,
   ListTransportRoutesParams,
+  ListUncertainDirectStudentAttempts200,
   LiveAllocationReviewInput,
   LiveCallbackResult,
   LiveEvidencePreviewInput,
@@ -61259,6 +61261,166 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getCreateAssistedDirectStudentCheckoutMutationOptions(options));
+    }
+
+export const getListUncertainDirectStudentAttemptsUrl = () => {
+
+
+
+
+  return `/api/platform/direct-student-live/uncertain-attempts`
+}
+
+/**
+ * Active global Owner only. Lists existing UNKNOWN/PENDING student attempts; never creates a checkout.
+ */
+export const listUncertainDirectStudentAttempts = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListUncertainDirectStudentAttempts200> => {
+
+  return customFetch<ListUncertainDirectStudentAttempts200>(getListUncertainDirectStudentAttemptsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListUncertainDirectStudentAttemptsQueryKey = () => {
+    return [
+    `/api/platform/direct-student-live/uncertain-attempts`
+    ] as const;
+    }
+
+
+export const getListUncertainDirectStudentAttemptsQueryOptions = <TData = Awaited<ReturnType<typeof listUncertainDirectStudentAttempts>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listUncertainDirectStudentAttempts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListUncertainDirectStudentAttemptsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listUncertainDirectStudentAttempts>>> = ({ signal }) => listUncertainDirectStudentAttempts({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listUncertainDirectStudentAttempts>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListUncertainDirectStudentAttemptsQueryResult = NonNullable<Awaited<ReturnType<typeof listUncertainDirectStudentAttempts>>>
+export type ListUncertainDirectStudentAttemptsQueryError = ErrorType<void>
+
+
+
+export function useListUncertainDirectStudentAttempts<TData = Awaited<ReturnType<typeof listUncertainDirectStudentAttempts>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listUncertainDirectStudentAttempts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListUncertainDirectStudentAttemptsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getReconcileDirectStudentAttemptUrl = (id: number,) => {
+
+
+
+
+  return `/api/platform/direct-student-live/attempts/${id}/reconcile`
+}
+
+/**
+ * Active global Owner only. Independently verifies the supplied transaction for an existing attempt; never creates a checkout.
+ */
+export const reconcileDirectStudentAttempt = async (id: number,
+    directStudentReconciliationInput: DirectStudentReconciliationInput, options?: Parameters<typeof customFetch>[1]): Promise<DirectStudentAttempt> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DirectStudentAttempt>(getReconcileDirectStudentAttemptUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(directStudentReconciliationInput)
+  }
+);}
+
+
+
+
+
+export const getReconcileDirectStudentAttemptMutationKey = () => ['reconcileDirectStudentAttempt'] as const;
+
+export const getReconcileDirectStudentAttemptMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconcileDirectStudentAttempt>>, TError,ReconcileDirectStudentAttemptMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reconcileDirectStudentAttempt>>, TError,ReconcileDirectStudentAttemptMutationVariables, TContext> => {
+
+const mutationKey = getReconcileDirectStudentAttemptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reconcileDirectStudentAttempt>>, ReconcileDirectStudentAttemptMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  reconcileDirectStudentAttempt(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReconcileDirectStudentAttemptMutationResult = NonNullable<Awaited<ReturnType<typeof reconcileDirectStudentAttempt>>>
+    export type ReconcileDirectStudentAttemptMutationBody = BodyType<DirectStudentReconciliationInput>
+    export type ReconcileDirectStudentAttemptMutationError = ErrorType<void>
+    export type ReconcileDirectStudentAttemptMutationVariables = {id: number;data: BodyType<DirectStudentReconciliationInput>}
+
+    export const useReconcileDirectStudentAttempt = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconcileDirectStudentAttempt>>, TError,ReconcileDirectStudentAttemptMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reconcileDirectStudentAttempt>>,
+        TError,
+        ReconcileDirectStudentAttemptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReconcileDirectStudentAttemptMutationOptions(options));
     }
 
 export const getVerifyDirectStudentLiveCallbackUrl = (params: VerifyDirectStudentLiveCallbackParams,) => {

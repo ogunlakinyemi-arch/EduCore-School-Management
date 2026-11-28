@@ -6447,6 +6447,10 @@ paths:
     $ref: "./direct-student-live.yaml#/paths/~1schools~1{schoolId}~1platform-subscriptions~1transfer-instructions"
   /platform/subscription-payment-assistance/{id}/checkout:
     $ref: "./direct-student-live.yaml#/paths/~1platform~1subscription-payment-assistance~1{id}~1checkout"
+  /platform/direct-student-live/uncertain-attempts:
+    $ref: "./direct-student-live.yaml#/paths/~1platform~1direct-student-live~1uncertain-attempts"
+  /platform/direct-student-live/attempts/{id}/reconcile:
+    $ref: "./direct-student-live.yaml#/paths/~1platform~1direct-student-live~1attempts~1{id}~1reconcile"
   /flutterwave/direct-student/callback:
     $ref: "./direct-student-live.yaml#/paths/~1flutterwave~1direct-student~1callback"
   /platform/direct-student-live/readiness:

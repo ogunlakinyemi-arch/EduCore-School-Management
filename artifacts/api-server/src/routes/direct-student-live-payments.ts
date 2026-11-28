@@ -1,13 +1,16 @@
 import { Router,type Request,type Response } from "express";
 import { z } from "zod";
 import { pool } from "@workspace/db";
+import {ListUncertainDirectStudentAttemptsResponse,ReconcileDirectStudentAttemptParams,
+  ReconcileDirectStudentAttemptBody,ReconcileDirectStudentAttemptResponse} from "@workspace/api-zod";
 import { requireAuthentication,getUserContext } from "../middlewares/auth";
 import { directLiveConfiguration } from "../lib/flutterwave-direct-live-config";
 import {readStudentRollout} from "../services/student-platform-rollout";
 import {ownerBankTransferInstructions} from "../services/owner-bank-transfer-instructions";
 import {verifyPublicCurrentBulk} from "../services/current-bulk-subscriptions";
 import { authenticateDirectStudentWebhook,directStudentReadiness,startDirectStudentPayment,
-  verifyDirectStudentPayment,DirectPaymentBlocked } from "../services/direct-student-live-payments";
+  verifyDirectStudentPayment,listUncertainDirectStudentAttempts,reconcileUncertainDirectStudentPayment,
+  DirectPaymentBlocked } from "../services/direct-student-live-payments";
 const router=Router();
 const positive=z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const scope=z.object({studentId:positive,termId:positive}).strict();
@@ -102,6 +105,29 @@ router.post("/platform/subscription-payment-assistance/:id/checkout",requireAuth
     const u=getUserContext(req).user;
     res.json(await startDirectStudentPayment(pool,{schoolId:r.school_id,studentId:r.student_id,termId:r.academic_term_id,
       assistanceId:id.data,actorId:u.id,email:u.email,idempotencyKey:req.get("Idempotency-Key")??""}));
+  }catch(e){safeError(res,e);}
+});
+router.get("/platform/direct-student-live/uncertain-attempts",requireAuthentication(),async(req,res):Promise<void>=>{
+  res.setHeader("Cache-Control","no-store");
+  if(!owner(req)){res.status(403).json({error:"Active global Owner required."});return;}
+  try{
+    const actorId=getUserContext(req).user.id;
+    res.json(ListUncertainDirectStudentAttemptsResponse.parse({
+      attempts:await listUncertainDirectStudentAttempts(pool,actorId),
+    }));
+  }catch(e){safeError(res,e);}
+});
+router.post("/platform/direct-student-live/attempts/:id/reconcile",requireAuthentication(),async(req,res):Promise<void>=>{
+  res.setHeader("Cache-Control","no-store");
+  if(!owner(req)){res.status(403).json({error:"Active global Owner required."});return;}
+  const params=ReconcileDirectStudentAttemptParams.safeParse(req.params);
+  const body=ReconcileDirectStudentAttemptBody.safeParse(req.body);
+  if(!params.success||!body.success){res.status(400).json({error:"Invalid attempt or Flutterwave transaction ID."});return;}
+  try{
+    const attempt=await reconcileUncertainDirectStudentPayment(pool,{
+      attemptId:params.data.id,transactionId:body.data.transactionId,actorId:getUserContext(req).user.id,
+    });
+    res.json(ReconcileDirectStudentAttemptResponse.parse(attempt));
   }catch(e){safeError(res,e);}
 });
 export default router;

@@ -16939,6 +16939,42 @@ export interface DirectStudentAttempt {
   checkoutUrl: string | null;
 }
 
+export type UncertainDirectStudentAttemptState = typeof UncertainDirectStudentAttemptState[keyof typeof UncertainDirectStudentAttemptState];
+
+
+export const UncertainDirectStudentAttemptState = {
+  UNKNOWN: 'UNKNOWN',
+  PENDING: 'PENDING',
+} as const;
+
+export type UncertainDirectStudentAttemptAmountMinor = typeof UncertainDirectStudentAttemptAmountMinor[keyof typeof UncertainDirectStudentAttemptAmountMinor];
+
+
+export const UncertainDirectStudentAttemptAmountMinor = {
+  NUMBER_320000: 320000,
+} as const;
+
+export interface UncertainDirectStudentAttempt {
+  id: number;
+  reference: string;
+  state: UncertainDirectStudentAttemptState;
+  /** @nullable */
+  providerTransactionId: string | null;
+  schoolId: number;
+  schoolName: string;
+  studentId: number;
+  studentName: string;
+  termId: number;
+  termName: string;
+  amountMinor: UncertainDirectStudentAttemptAmountMinor;
+  createdAt: string;
+}
+
+export interface DirectStudentReconciliationInput {
+  /** @pattern ^[1-9][0-9]{0,15}$ */
+  transactionId: string;
+}
+
 export interface DirectReleaseFacts {
   schoolId: number;
   termId: number;
@@ -29122,6 +29158,10 @@ export type GetOwnerBankTransferInstructions200 = {
   message: string;
   /** @nullable */
   bank: GetOwnerBankTransferInstructions200Bank;
+};
+
+export type ListUncertainDirectStudentAttempts200 = {
+  attempts: UncertainDirectStudentAttempt[];
 };
 
 export type VerifyDirectStudentLiveCallbackParams = {
