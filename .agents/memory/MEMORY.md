@@ -132,3 +132,4 @@
 - [Advance subscription authorization](advance-subscription-authorization-policy.md) — future review permits term-gated checkout, never automatic charges or global LIVE activation.
 - [Automatic calendar lifecycle](academic-calendar-rollover-policy.md) — school-local WAT dates, complete due sessions, catch-up and immutable audits; no charges or invented dates.
 - [Owner finance interface](owner-finance-interface-policy.md) — practical school/free-term, teacher-status and requested-assistance controls only; hiding workflows never deletes financial capabilities.
+- [Teacher LIVE payment isolation](teacher-live-payment-isolation.md) — use a separate staff release gate; route recoveries by each payment’s saved provider mode.

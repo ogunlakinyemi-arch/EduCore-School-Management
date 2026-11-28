@@ -5,9 +5,12 @@ vi.mock("../services/staff-free-rollout",()=>({readStaffCollection:vi.fn(async()
 import {
   calculateStaffNfcAllocations,
   calculateStaffNfcRefundReversals,
+  createStaffNfcPaymentReference,
+  currentStaffNfcProviderMode,
   ensureCurrentStaffNfcTermSubscriptions,
   generateStaffNfcTermSubscriptions,
   getStaffNfcEligibility,
+  makeStaffNfcProviderAdapter,
   normalizeVerifiedProviderPayment,
   staffNfcPaymentActivatesSubscription,
   type StaffNfcSqlExecutor,
@@ -32,6 +35,22 @@ function mockExecutor(handler: (sql: string, values?: readonly unknown[]) => Pro
 }
 
 describe("staff NFC immutable allocation and provider policies", () => {
+  it("uses separate Teacher LIVE selection and retains explicit TEST recovery for saved sandbox rows", () => {
+    const env: NodeJS.ProcessEnv = {
+      NODE_ENV: "production",
+      EDUCORE_FLUTTERWAVE_MODE: "LIVE",
+      FLUTTERWAVE_LIVE_SECRET_KEY: "FLWSECK-fictional-live-secret",
+      FLUTTERWAVE_LIVE_WEBHOOK_VERIF_HASH: "fictional-live-webhook-hash-123",
+      FLUTTERWAVE_TEST_SECRET_KEY: "FLWSECK_TEST-fictional-test-secret",
+      FLUTTERWAVE_TEST_WEBHOOK_VERIF_HASH: "fictional-test-webhook-hash-456",
+    };
+    expect(currentStaffNfcProviderMode(env)).toBe("LIVE");
+    expect(makeStaffNfcProviderAdapter("SANDBOX", env)?.staffProviderMode).toBe("SANDBOX");
+    expect(makeStaffNfcProviderAdapter("LIVE", env)?.staffProviderMode).toBe("LIVE");
+    expect(createStaffNfcPaymentReference("LIVE")).toMatch(/^staffnfc_live_[A-Fa-f0-9]{32}$/);
+    expect(createStaffNfcPaymentReference()).toMatch(/^staffnfc_[A-Fa-f0-9]{32}$/);
+  });
+
   it("uses a platform-only rule for new term generation and strips legacy school attribution", async () => {
     let inserted: readonly unknown[] = [];
     const executor = mockExecutor((sql, values) => {

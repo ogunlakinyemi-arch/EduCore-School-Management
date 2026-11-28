@@ -46,6 +46,11 @@ describe('staff NFC billing helpers', () => {
   it('callback parameters never imply paid; identity comes from server status', () => {
     const cb = parseCallbackParams('?status=successful&tx_ref=REF1&transaction_id=998');
     expect(cb).toEqual({ reference: 'REF1', transactionId: '998', providerStatus: 'successful' });
+    expect(parseCallbackParams('?status=successful&tx_ref=REF2')).toEqual({
+      reference: 'REF2',
+      transactionId: null,
+      providerStatus: 'successful',
+    });
     expect(isVerifiedPaid({ status: 'PENDING' })).toBe(false);
     expect(isVerifiedPaid({ status: 'PAID' })).toBe(true);
     expect(canPay({ status: 'PAID' })).toBe(false);

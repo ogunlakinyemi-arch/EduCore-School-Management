@@ -9,8 +9,8 @@ import {
 } from "../lib/fee-providers";
 import {
   configuredCheckoutReturnUrl,
-  configuredTestAdapter,
 } from "../lib/fee-providers/factory";
+import { staffNfcLiveConfiguration } from "../lib/staff-nfc-live-config";
 import { canonicalSchoolLogoVersionUrl } from "../lib/schoolLogoStorage";
 import { visibleSubscription } from "../lib/subscription-visibility";
 import { isDirectStaffRule, readStaffSubscriptionAccess, staffSubscriptionSchools } from "../services/staff-subscription-access";
@@ -32,6 +32,7 @@ import {
   generateStaffNfcTermSubscriptions,
   getStaffNfcEligibility,
   makeStaffNfcProviderAdapter,
+  currentStaffNfcProviderMode,
   normalizeVerifiedProviderPayment,
   STAFF_NFC_CURRENCY,
   STAFF_NFC_PRODUCT,
@@ -40,6 +41,7 @@ import {
   StaffNfcDomainError,
   type StaffNfcAllocationSnapshot,
   type StaffNfcEligibility,
+  type StaffNfcProviderMode,
   type StaffNfcSqlExecutor,
 } from "./staff-nfc-billing-service";
 
@@ -76,7 +78,7 @@ const ruleInput = z.object({
 }).strict();
 const verificationInput = z.object({
   reference: z.string().min(8).max(100).regex(/^[A-Za-z0-9_-]+$/),
-  providerTransactionId: z.string().min(1).max(100).regex(/^[A-Za-z0-9_-]+$/),
+  providerTransactionId: z.string().min(1).max(100).regex(/^[A-Za-z0-9_-]+$/).optional(),
 }).strict();
 const refundInput = z.object({
   reason: z.string().trim().min(5).max(500),
@@ -1020,18 +1022,12 @@ router.post("/staff-nfc/subscriptions/:subscriptionId/checkout", wrap(async (req
   if(!(await readStaffCollection(pool,query.schoolId)).chargeable)
     throw new AuthError(409,"Current-term Teacher/Staff access is free. No subscription checkout is available.","STAFF_FREE_ROLLOUT_NO_PAYMENT");
   const mock = developmentMockEnabled();
-  let adapter: ReturnType<typeof configuredTestAdapter> | null = null;
-  if (!mock) {
-    try {
-      adapter = configuredTestAdapter("FLUTTERWAVE");
-    } catch {
-      adapter = null;
-    }
+  const selectedProviderMode = mock ? null : currentStaffNfcProviderMode();
+  if (!mock && !selectedProviderMode) {
+    throw new AuthError(503, "Flutterwave checkout mode is unavailable", "STAFF_NFC_PROVIDER_UNAVAILABLE");
   }
-  const returnUrl = configuredCheckoutReturnUrl();
-  if (!mock && (!adapter || !returnUrl)) {
-    throw new AuthError(503, "Flutterwave test checkout is unavailable", "STAFF_NFC_PROVIDER_UNAVAILABLE");
-  }
+  let adapter: ReturnType<typeof makeStaffNfcProviderAdapter> = null;
+  let returnUrl: string | null = null;
   const client = await pool.connect();
   let reservation: any;
   try {
@@ -1085,8 +1081,14 @@ router.post("/staff-nfc/subscriptions/:subscriptionId/checkout", wrap(async (req
       if (saved.status === "RECONCILIATION_REQUIRED") {
         throw new AuthError(409, "Previous checkout outcome needs server reconciliation before another checkout");
       }
-      if (saved.status !== "PENDING" || (!saved.checkoutUrl && saved.provider !== "MOCK")) {
+      if (saved.status !== "PENDING") {
         throw new AuthError(409, "A checkout attempt already exists for this idempotency key");
+      }
+      if (!saved.checkoutUrl && saved.provider !== "MOCK") {
+        // A previous process may have reached Flutterwave before losing its
+        // response. Never repeat an initialization POST for that reference.
+        throw new AuthError(409, "Previous checkout outcome needs reconciliation before provider initialization",
+          "CHECKOUT_RECONCILIATION_REQUIRED");
       }
       reservation = saved;
     } else {
@@ -1109,7 +1111,22 @@ router.post("/staff-nfc/subscriptions/:subscriptionId/checkout", wrap(async (req
       if (!mock && (typeof subscription.customerEmail !== "string" || !subscription.customerEmail.includes("@"))) {
         throw new AuthError(400, "A valid staff email address is required for provider checkout");
       }
-      const reference = createStaffNfcPaymentReference();
+      const providerMode = mock ? "DEVELOPMENT_MOCK" as const : selectedProviderMode!;
+      if (!mock) {
+        adapter = makeStaffNfcProviderAdapter(providerMode === "LIVE" ? "LIVE" : "SANDBOX");
+        if (providerMode === "LIVE") {
+          const live = staffNfcLiveConfiguration();
+          returnUrl = live.checkoutReady ? live.callbackUrl : null;
+        } else {
+          returnUrl = configuredCheckoutReturnUrl();
+        }
+        if (!adapter || !returnUrl) {
+          throw new AuthError(503,
+            providerMode === "LIVE" ? "Teacher LIVE checkout release is unavailable" : "Flutterwave test checkout is unavailable",
+            providerMode === "LIVE" ? "STAFF_NFC_LIVE_RELEASE_BLOCKED" : "STAFF_NFC_PROVIDER_UNAVAILABLE");
+        }
+      }
+      const reference = createStaffNfcPaymentReference(providerMode === "LIVE" ? "LIVE" : "SANDBOX");
       const inserted = await client.query<any>(
         `INSERT INTO staff_nfc_payments (
            subscription_id,employee_id,school_id,academic_session_id,academic_term_id,
@@ -1125,7 +1142,7 @@ router.post("/staff-nfc/subscriptions/:subscriptionId/checkout", wrap(async (req
           subscription.sessionId,
           subscription.termId,
           mock ? "MOCK" : "FLUTTERWAVE",
-          mock ? "DEVELOPMENT_MOCK" : "SANDBOX",
+          mock ? "DEVELOPMENT_MOCK" : providerMode,
           reference,
           key,
           subscription.priceMinor,
@@ -1152,7 +1169,12 @@ router.post("/staff-nfc/subscriptions/:subscriptionId/checkout", wrap(async (req
         module: "Staff NFC Billing",
         recordId: Number(reservation.id),
         eventType: "STAFF_NFC_CHECKOUT_RESERVED",
-        metadata: { subscriptionId, provider: reservation.provider, amountMinor: Number(reservation.grossAmountMinor) },
+        metadata: {
+          subscriptionId,
+          provider: reservation.provider,
+          providerMode: reservation.providerMode,
+          amountMinor: Number(reservation.grossAmountMinor),
+        },
       });
     }
     await client.query("COMMIT");
@@ -1176,6 +1198,9 @@ router.post("/staff-nfc/subscriptions/:subscriptionId/checkout", wrap(async (req
     });
     return;
   }
+  if (!adapter || !returnUrl) {
+    throw new AuthError(503, "The reserved checkout needs provider reconciliation", "CHECKOUT_RECONCILIATION_REQUIRED");
+  }
   try {
     const initialized = await adapter!.initializePayment({
       reference: reservation.reference,
@@ -1196,7 +1221,7 @@ router.post("/staff-nfc/subscriptions/:subscriptionId/checkout", wrap(async (req
       subscriptionId,
       reference: reservation.reference,
       provider: "FLUTTERWAVE",
-      providerMode: "SANDBOX",
+      providerMode: reservation.providerMode,
       status: "PENDING",
       grossAmountMinor: Number(reservation.grossAmountMinor),
       currency: reservation.currency,
@@ -1272,19 +1297,31 @@ async function verifyPaymentById(
       providerTransactionId: mockProviderTransactionId(payment.reference),
     };
   } else {
-    if (payment.provider !== "FLUTTERWAVE" || payment.providerMode !== "SANDBOX") {
-      throw new StaffNfcDomainError(409, "A trusted test provider is not available for this payment");
+    if (payment.provider !== "FLUTTERWAVE"
+        || (payment.providerMode !== "SANDBOX" && payment.providerMode !== "LIVE")) {
+      throw new StaffNfcDomainError(409, "A trusted provider is not available for this payment");
     }
-    const adapter = makeStaffNfcProviderAdapter();
-    if (!adapter) throw new StaffNfcDomainError(503, "Flutterwave test credentials are unavailable", "PROVIDER_UNAVAILABLE");
+    const adapter = makeStaffNfcProviderAdapter(payment.providerMode);
+    if (!adapter) {
+      throw new StaffNfcDomainError(503,
+        payment.providerMode === "LIVE"
+          ? "Teacher LIVE payment verification configuration is unavailable"
+          : "Flutterwave test credentials are unavailable",
+        "PROVIDER_UNAVAILABLE");
+    }
     const providerTransactionId = submittedTransactionId ?? payment.providerTransactionId ?? undefined;
-    if (!providerTransactionId) throw new StaffNfcDomainError(400, "A Flutterwave transaction ID is required");
-    verified = await adapter.verifyPayment({
-      reference: payment.reference,
-      amountMinor: Number(payment.grossAmountMinor),
-      currency: payment.currency,
-      providerTransactionId,
-    });
+    verified = providerTransactionId
+      ? await adapter.verifyPayment({
+          reference: payment.reference,
+          amountMinor: Number(payment.grossAmountMinor),
+          currency: payment.currency,
+          providerTransactionId,
+        })
+      : await adapter.verifyCheckoutStatus({
+          reference: payment.reference,
+          amountMinor: Number(payment.grossAmountMinor),
+          currency: payment.currency,
+        });
   }
   return completeVerifiedPayment(payment.id, verified, req ?? null);
 }
@@ -1593,11 +1630,7 @@ router.post("/finance/staff-nfc/subscriptions/:subscriptionId/refunds", wrap(asy
   const key = idempotencyKey(req);
   const context = requester(req);
   if (!isPlatformOwner(context)) assertSchoolOperationalAccess(req, query.schoolId, ["SCHOOL_ADMIN", "ACCOUNTANT"]);
-  const adapter = makeStaffNfcProviderAdapter();
-  if (!adapter || typeof (adapter as any).requestRefund !== "function"
-      || typeof (adapter as any).verifyRefund !== "function") {
-    throw new AuthError(503, "Flutterwave test refund verification is unavailable", "PROVIDER_UNAVAILABLE");
-  }
+  let adapter: ReturnType<typeof makeStaffNfcProviderAdapter> = null;
   const client = await pool.connect();
   let reservation: any;
   let shouldRequestProviderRefund = false;
@@ -1608,8 +1641,12 @@ router.post("/finance/staff-nfc/subscriptions/:subscriptionId/refunds", wrap(asy
       `SELECT p.id,p.subscription_id AS "subscriptionId",p.school_id AS "schoolId",
               p.provider,p.provider_mode AS "providerMode",p.provider_transaction_id AS "providerTransactionId",
               p.gross_amount_minor AS "grossAmountMinor",p.refunded_amount_minor AS "refundedAmountMinor",
-              p.status,p.refund_status AS "refundStatus"
+              p.status,p.refund_status AS "refundStatus",
+              s.price_minor AS "subscriptionPriceMinor",s.school_share_minor AS "schoolShareMinor",
+              s.platform_share_minor AS "platformShareMinor",s.partner_share_minor AS "partnerShareMinor",
+              s.partner_profile_id AS "partnerProfileId"
          FROM staff_nfc_payments p
+         JOIN staff_nfc_subscriptions s ON s.id=p.subscription_id AND s.school_id=p.school_id
         WHERE p.subscription_id=$1 AND p.school_id=$2
         ORDER BY p.created_at DESC,p.id DESC LIMIT 1
         FOR UPDATE`,
@@ -1620,9 +1657,26 @@ router.post("/finance/staff-nfc/subscriptions/:subscriptionId/refunds", wrap(asy
     if (payment.status !== "PAID" && payment.status !== "PARTIALLY_REFUNDED") {
       throw new AuthError(409, "Only a verified paid staff NFC transaction can be refunded");
     }
-    if (payment.provider !== "FLUTTERWAVE" || payment.providerMode !== "SANDBOX"
+    if (payment.provider !== "FLUTTERWAVE"
+        || (payment.providerMode !== "SANDBOX" && payment.providerMode !== "LIVE")
         || !payment.providerTransactionId) {
-      throw new AuthError(409, "Only a verified Flutterwave sandbox transaction can be refunded");
+      throw new AuthError(409, "Only a verified Flutterwave transaction can be refunded");
+    }
+    if (payment.providerMode === "LIVE"
+        && (Number(payment.subscriptionPriceMinor) !== 200000
+          || Number(payment.grossAmountMinor) !== 200000
+          || Number(payment.schoolShareMinor) !== 0
+          || Number(payment.partnerShareMinor) !== 0
+          || Number(payment.platformShareMinor) !== 200000)) {
+      throw new AuthError(409, "Teacher LIVE refund does not match the fixed direct-payment snapshot");
+    }
+    adapter = makeStaffNfcProviderAdapter(payment.providerMode);
+    if (!adapter?.requestRefund || !adapter.verifyRefund) {
+      throw new AuthError(503,
+        payment.providerMode === "LIVE"
+          ? "Teacher LIVE refund verification is unavailable"
+          : "Flutterwave test refund verification is unavailable",
+        "PROVIDER_UNAVAILABLE");
     }
     const existing = await client.query<any>(
       `SELECT id,payment_id AS "paymentId",amount_minor AS "amountMinor",reason,status,
@@ -1706,13 +1760,13 @@ router.post("/finance/staff-nfc/subscriptions/:subscriptionId/refunds", wrap(asy
   }
   try {
     const providerResult = shouldRequestProviderRefund
-      ? await (adapter as any).requestRefund({
+      ? await adapter!.requestRefund!({
           providerTransactionId: reservation.providerTransactionId,
           amountMinor: Number(reservation.amountMinor),
           currency: STAFF_NFC_CURRENCY,
           reason: reservation.reason,
         }) as FlutterwaveRefundResult
-      : await (adapter as any).verifyRefund(reservation.providerRefundId) as FlutterwaveRefundResult;
+      : await adapter!.verifyRefund!(reservation.providerRefundId);
     await persistRefundProviderResult(Number(reservation.id), providerResult, req);
   } catch {
     await pool.query(
@@ -2145,6 +2199,7 @@ async function recordUnmatchedProviderEvent(input: {
   transactionId: string;
   digest: string;
   outcome?: "RECONCILIATION_REQUIRED" | "PENDING";
+  failureCode?: "STAFF_NFC_PAYMENT_NOT_FOUND" | "STAFF_NFC_PAYMENT_MODE_MISMATCH";
 }) {
   const event = await recordStaffWebhookEvent({
     eventId: input.eventId,
@@ -2154,9 +2209,13 @@ async function recordUnmatchedProviderEvent(input: {
   });
   await pool.query(
     `UPDATE staff_nfc_provider_events
-        SET outcome=$1,failure_code='STAFF_NFC_PAYMENT_NOT_FOUND',resolved_at=NOW()
+        SET outcome=$1,failure_code=$3,resolved_at=NOW()
       WHERE id=$2 AND payment_id IS NULL`,
-    [input.outcome ?? "RECONCILIATION_REQUIRED", event.eventRowId],
+    [
+      input.outcome ?? "RECONCILIATION_REQUIRED",
+      event.eventRowId,
+      input.failureCode ?? "STAFF_NFC_PAYMENT_NOT_FOUND",
+    ],
   );
   return event;
 }
@@ -2181,6 +2240,17 @@ async function handleChargeCompletedWebhook(
   if (!payment) {
     const saved = await recordUnmatchedProviderEvent({ eventId, reference, transactionId, digest });
     return saved.completed ? "duplicate" : "reconciliation_required";
+  }
+  if (payment.providerMode !== adapter.staffProviderMode) {
+    await recordUnmatchedProviderEvent({
+      eventId,
+      reference,
+      transactionId,
+      digest,
+      outcome: "RECONCILIATION_REQUIRED",
+      failureCode: "STAFF_NFC_PAYMENT_MODE_MISMATCH",
+    });
+    return "reconciliation_required";
   }
   const event = await recordStaffWebhookEvent({
     eventId,
@@ -2253,7 +2323,8 @@ async function handleRefundCompletedWebhook(
 ): Promise<"refund_pending" | "refunded" | "partial_refund" | "duplicate" | "reconciliation_required"> {
   const linked = await pool.query<any>(
     `SELECT r.id AS "refundId",r.payment_id AS "paymentId",r.school_id AS "schoolId",
-            p.reference,p.provider_transaction_id AS "providerTransactionId"
+            p.reference,p.provider_mode AS "providerMode",
+            p.provider_transaction_id AS "providerTransactionId"
        FROM staff_nfc_refunds r
        JOIN staff_nfc_payments p ON p.id=r.payment_id AND p.school_id=r.school_id
       WHERE r.provider_refund_id=$1 AND p.provider='FLUTTERWAVE'
@@ -2269,6 +2340,17 @@ async function handleRefundCompletedWebhook(
       digest,
     });
     return marker.completed ? "duplicate" : "reconciliation_required";
+  }
+  if (refund.providerMode !== adapter.staffProviderMode) {
+    await recordUnmatchedProviderEvent({
+      eventId,
+      reference: refund.reference,
+      transactionId: String(refund.providerTransactionId),
+      digest,
+      outcome: "RECONCILIATION_REQUIRED",
+      failureCode: "STAFF_NFC_PAYMENT_MODE_MISMATCH",
+    });
+    return "reconciliation_required";
   }
   const event = await recordStaffWebhookEvent({
     eventId,
@@ -2320,17 +2402,38 @@ staffFlutterwaveWebhookRouter.post("/", async (req: Request, res: Response): Pro
     res.status(400).json({ error: "Webhook body is invalid" });
     return;
   }
-  const adapter = makeStaffNfcProviderAdapter();
-  if (!adapter?.authenticateWebhook) {
+  const currentMode = currentStaffNfcProviderMode();
+  const alternateMode: StaffNfcProviderMode | null =
+    currentMode === "LIVE" ? "SANDBOX" : currentMode === "SANDBOX" ? "LIVE" : null;
+  const candidateModes: StaffNfcProviderMode[] = currentMode
+    ? [currentMode, ...(alternateMode ? [alternateMode] : [])]
+    : [];
+  const candidates = candidateModes
+    .map((mode) => makeStaffNfcProviderAdapter(mode))
+    .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null);
+  if (!candidates.some((candidate) => candidate.authenticateWebhook)) {
     res.status(503).json({ error: "Flutterwave webhook verification credentials are unavailable" });
     return;
   }
+  let adapter: (typeof candidates)[number] | null = null;
   try {
-    // This route uses the existing V3 adapter and its mode-bound verif-hash.
-    // Authenticate before parsing or persistence; payloads still cannot grant
-    // value without the independent transaction read-back below.
-    adapter.authenticateWebhook(req.headers);
+    // Authenticate against a mode-bound adapter before parsing or persistence.
+    // Stored payment mode is checked again before any provider read-back.
+    for (const candidate of candidates) {
+      if (!candidate.authenticateWebhook) continue;
+      try {
+        candidate.authenticateWebhook(req.headers);
+        adapter = candidate;
+        break;
+      } catch {
+        // Try the other explicitly configured mode; no request body is parsed
+        // or persisted until one dedicated verifier accepts the signature.
+      }
+    }
   } catch {
+    adapter = null;
+  }
+  if (!adapter) {
     res.status(401).json({ error: "Flutterwave webhook signature is invalid" });
     return;
   }

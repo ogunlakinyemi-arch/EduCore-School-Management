@@ -12,4 +12,5 @@ export type StaffNfcCheckoutResponseProviderMode = typeof StaffNfcCheckoutRespon
 export const StaffNfcCheckoutResponseProviderMode = {
   SANDBOX: 'SANDBOX',
   DEVELOPMENT_MOCK: 'DEVELOPMENT_MOCK',
+  LIVE: 'LIVE',
 } as const;

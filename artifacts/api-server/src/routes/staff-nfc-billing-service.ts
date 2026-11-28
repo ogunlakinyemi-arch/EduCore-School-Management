@@ -4,10 +4,13 @@ import {
   randomUUID,
 } from "node:crypto";
 import {
+  FlutterwaveTestAdapter,
   type PaymentProviderAdapter,
   type VerifiedPayment,
 } from "../lib/fee-providers";
 import { configuredTestAdapter } from "../lib/fee-providers/factory";
+import { flutterwavePaymentMode } from "../lib/flutterwave-payment-mode";
+import { StaffNfcFlutterwaveLiveAdapter } from "../lib/staff-nfc-live-transport";
 import { isDirectStaffRule } from "../services/staff-subscription-access";
 
 export const STAFF_NFC_PRODUCT = "TEACHER_STAFF_NFC_EID" as const;
@@ -424,26 +427,81 @@ export async function ensureCurrentStaffNfcTermSubscriptions(
   };
 }
 
-export function makeStaffNfcProviderAdapter() {
+export type StaffNfcProviderMode = "SANDBOX" | "LIVE";
+
+export type StaffNfcProviderAdapter = {
+  readonly staffProviderMode: StaffNfcProviderMode;
+  initializePayment: PaymentProviderAdapter["initializePayment"];
+  verifyPayment: PaymentProviderAdapter["verifyPayment"];
+  verifyCheckoutStatus: PaymentProviderAdapter["verifyCheckoutStatus"];
+  authenticateWebhook?: NonNullable<PaymentProviderAdapter["authenticateWebhook"]>;
+  requestRefund?: (input: {
+    providerTransactionId: string;
+    amountMinor: number;
+    currency: string;
+    reason: string;
+  }) => Promise<import("../lib/fee-providers").FlutterwaveRefundResult>;
+  verifyRefund?: (refundId: string) => Promise<import("../lib/fee-providers").FlutterwaveRefundResult>;
+};
+
+export function makeStaffNfcProviderAdapter(
+  mode: StaffNfcProviderMode = "SANDBOX",
+  env: NodeJS.ProcessEnv = process.env,
+): StaffNfcProviderAdapter | null {
+  if (mode === "LIVE") {
+    try {
+      return Object.assign(new StaffNfcFlutterwaveLiveAdapter(env), { staffProviderMode: "LIVE" as const });
+    } catch {
+      return null;
+    }
+  }
   try {
-    return configuredTestAdapter("FLUTTERWAVE") as
-      | (PaymentProviderAdapter & {
-          requestRefund?: (input: {
-            providerTransactionId: string;
-            amountMinor: number;
-            currency: string;
-            reason: string;
-          }) => Promise<import("../lib/fee-providers").FlutterwaveRefundResult>;
-          verifyRefund?: (refundId: string) => Promise<import("../lib/fee-providers").FlutterwaveRefundResult>;
-        })
-      | null;
+    let adapter = configuredTestAdapter("FLUTTERWAVE", env);
+    // A saved SANDBOX payment remains independently verifiable after the
+    // process-wide mode moves to LIVE. This explicit TEST-key path is only
+    // reached after the persisted payment row selected SANDBOX; new checkouts
+    // still follow currentStaffNfcProviderMode() and never fall back.
+    if (!adapter && flutterwavePaymentMode(env) === "LIVE" && env.FLUTTERWAVE_TEST_SECRET_KEY) {
+      const testHash = env.FLUTTERWAVE_TEST_WEBHOOK_VERIF_HASH;
+      const separatedHash = typeof testHash === "string"
+        && testHash === testHash.trim()
+        && testHash.length >= 16
+        && testHash !== env.FLUTTERWAVE_LIVE_WEBHOOK_VERIF_HASH
+        ? testHash
+        : undefined;
+      adapter = new FlutterwaveTestAdapter({
+        secretKey: env.FLUTTERWAVE_TEST_SECRET_KEY,
+        webhookSecret: separatedHash,
+      });
+    }
+    if (!adapter) return null;
+    const extended = adapter as PaymentProviderAdapter & {
+      requestRefund?: StaffNfcProviderAdapter["requestRefund"];
+      verifyRefund?: StaffNfcProviderAdapter["verifyRefund"];
+    };
+    return {
+      staffProviderMode: "SANDBOX",
+      initializePayment: adapter.initializePayment.bind(adapter),
+      verifyPayment: adapter.verifyPayment.bind(adapter),
+      verifyCheckoutStatus: adapter.verifyCheckoutStatus.bind(adapter),
+      ...(adapter.authenticateWebhook
+        ? { authenticateWebhook: adapter.authenticateWebhook.bind(adapter) }
+        : {}),
+      ...(extended.requestRefund ? { requestRefund: extended.requestRefund.bind(adapter) } : {}),
+      ...(extended.verifyRefund ? { verifyRefund: extended.verifyRefund.bind(adapter) } : {}),
+    };
   } catch {
     return null;
   }
 }
 
-export function createStaffNfcPaymentReference() {
-  return `staffnfc_${randomUUID().replaceAll("-", "")}`;
+export function createStaffNfcPaymentReference(mode: StaffNfcProviderMode = "SANDBOX") {
+  return `${mode === "LIVE" ? "staffnfc_live_" : "staffnfc_"}${randomUUID().replaceAll("-", "")}`;
+}
+
+export function currentStaffNfcProviderMode(env: NodeJS.ProcessEnv = process.env): StaffNfcProviderMode | null {
+  const mode = flutterwavePaymentMode(env);
+  return mode === "TEST" ? "SANDBOX" : mode === "LIVE" ? "LIVE" : null;
 }
 
 export function normalizeVerifiedProviderPayment(

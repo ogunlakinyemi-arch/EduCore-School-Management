@@ -12,5 +12,6 @@ export type StaffNfcPaymentSummaryProviderMode = typeof StaffNfcPaymentSummaryPr
 export const StaffNfcPaymentSummaryProviderMode = {
   SANDBOX: 'SANDBOX',
   DEVELOPMENT_MOCK: 'DEVELOPMENT_MOCK',
+  LIVE: 'LIVE',
   UNKNOWN: 'UNKNOWN',
 } as const;

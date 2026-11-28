@@ -218,7 +218,7 @@ export const staffNfcPayments = pgTable(
       name: "staff_nfc_payments_subscription_owner_term_fk",
     }),
     check("staff_nfc_payments_provider_ck", sql`${table.provider} IN ('FLUTTERWAVE','MOCK')`),
-    check("staff_nfc_payments_provider_mode_ck", sql`${table.providerMode} IN ('SANDBOX','DEVELOPMENT_MOCK')`),
+    check("staff_nfc_payments_provider_mode_ck", sql`${table.providerMode} IN ('SANDBOX','DEVELOPMENT_MOCK','LIVE')`),
     check(
       "staff_nfc_payments_money_ck",
       sql`${table.grossAmountMinor} > 0 AND (${table.providerFeeMinor} IS NULL OR ${table.providerFeeMinor} >= 0)

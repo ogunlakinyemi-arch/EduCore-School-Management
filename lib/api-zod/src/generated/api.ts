@@ -25027,7 +25027,7 @@ export const GetMyStaffNfcSubscriptionsResponse = zod.object({
   "latestPayment": zod.union([zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(getMyStaffNfcSubscriptionsResponseCurrentSubscriptionOneLatestPaymentOneGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(getMyStaffNfcSubscriptionsResponseCurrentSubscriptionOneLatestPaymentOneProviderFeeMinorMin).nullish(),
@@ -25086,7 +25086,7 @@ export const GetMyStaffNfcSubscriptionsResponse = zod.object({
   "latestPayment": zod.union([zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(getMyStaffNfcSubscriptionsResponseNextSubscriptionOneLatestPaymentOneGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(getMyStaffNfcSubscriptionsResponseNextSubscriptionOneLatestPaymentOneProviderFeeMinorMin).nullish(),
@@ -25146,7 +25146,7 @@ export const GetMyStaffNfcSubscriptionsResponse = zod.object({
   "latestPayment": zod.union([zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(getMyStaffNfcSubscriptionsResponseSubscriptionsItemLatestPaymentOneGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(getMyStaffNfcSubscriptionsResponseSubscriptionsItemLatestPaymentOneProviderFeeMinorMin).nullish(),
@@ -25250,7 +25250,7 @@ export const GenerateStaffNfcTermSubscriptionsResponse = zod.object({
   "latestPayment": zod.union([zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(generateStaffNfcTermSubscriptionsResponseSubscriptionsItemLatestPaymentOneGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(generateStaffNfcTermSubscriptionsResponseSubscriptionsItemLatestPaymentOneProviderFeeMinorMin).nullish(),
@@ -25312,7 +25312,7 @@ export const CreateStaffNfcCheckoutResponse = zod.object({
   "subscriptionId": zod.number().int(),
   "reference": zod.string(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE']),
   "status": zod.enum(['PENDING', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(1),
   "currency": zod.enum(['NGN']),
@@ -25343,7 +25343,7 @@ export const verifyMyStaffNfcPaymentBodyProviderTransactionIdRegExp = new RegExp
 
 export const VerifyMyStaffNfcPaymentBody = zod.object({
   "reference": zod.string().min(verifyMyStaffNfcPaymentBodyReferenceMin).max(verifyMyStaffNfcPaymentBodyReferenceMax).regex(verifyMyStaffNfcPaymentBodyReferenceRegExp),
-  "providerTransactionId": zod.string().min(1).max(verifyMyStaffNfcPaymentBodyProviderTransactionIdMax).regex(verifyMyStaffNfcPaymentBodyProviderTransactionIdRegExp)
+  "providerTransactionId": zod.string().min(1).max(verifyMyStaffNfcPaymentBodyProviderTransactionIdMax).regex(verifyMyStaffNfcPaymentBodyProviderTransactionIdRegExp).optional()
 })
 
 export const verifyMyStaffNfcPaymentResponsePaymentGrossAmountMinorMin = 0;
@@ -25378,7 +25378,7 @@ export const VerifyMyStaffNfcPaymentResponse = zod.object({
   "payment": zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(verifyMyStaffNfcPaymentResponsePaymentGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(verifyMyStaffNfcPaymentResponsePaymentProviderFeeMinorMin).nullish(),
@@ -25435,7 +25435,7 @@ export const VerifyMyStaffNfcPaymentResponse = zod.object({
   "latestPayment": zod.union([zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(verifyMyStaffNfcPaymentResponseSubscriptionLatestPaymentOneGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(verifyMyStaffNfcPaymentResponseSubscriptionLatestPaymentOneProviderFeeMinorMin).nullish(),
@@ -25512,7 +25512,7 @@ export const GetStaffNfcReceiptResponse = zod.object({
   "payment": zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(getStaffNfcReceiptResponsePaymentGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(getStaffNfcReceiptResponsePaymentProviderFeeMinorMin).nullish(),
@@ -25738,7 +25738,7 @@ export const ListStaffNfcFinanceResponse = zod.object({
   "latestPayment": zod.union([zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(listStaffNfcFinanceResponseItemsItemLatestPaymentOneGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(listStaffNfcFinanceResponseItemsItemLatestPaymentOneProviderFeeMinorMin).nullish(),
@@ -25815,7 +25815,7 @@ export const RequestStaffNfcRefundResponse = zod.object({
   "requestedAmountMinor": zod.number().int(),
   "refundedAmountMinor": zod.number().int().min(requestStaffNfcRefundResponseRefundedAmountMinorMin),
   "allocationsReversed": zod.boolean(),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN'])
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN'])
 })
 
 
@@ -25879,7 +25879,7 @@ export const ReconcileStaffNfcPaymentResponse = zod.object({
   "payment": zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(reconcileStaffNfcPaymentResponsePaymentGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(reconcileStaffNfcPaymentResponsePaymentProviderFeeMinorMin).nullish(),
@@ -25936,7 +25936,7 @@ export const ReconcileStaffNfcPaymentResponse = zod.object({
   "latestPayment": zod.union([zod.object({
   "id": zod.number().int(),
   "provider": zod.enum(['FLUTTERWAVE', 'MOCK']),
-  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'UNKNOWN']),
+  "providerMode": zod.enum(['SANDBOX', 'DEVELOPMENT_MOCK', 'LIVE', 'UNKNOWN']),
   "status": zod.enum(['PENDING', 'PAID', 'FAILED', 'CANCELLED', 'REFUNDED', 'PARTIALLY_REFUNDED', 'RECONCILIATION_REQUIRED']),
   "grossAmountMinor": zod.number().int().min(reconcileStaffNfcPaymentResponseSubscriptionLatestPaymentOneGrossAmountMinorMin),
   "providerFeeMinor": zod.number().int().min(reconcileStaffNfcPaymentResponseSubscriptionLatestPaymentOneProviderFeeMinorMin).nullish(),

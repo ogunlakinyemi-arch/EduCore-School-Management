@@ -207,8 +207,8 @@ export function MyStaffNfcSubscriptionPage() {
     qc.invalidateQueries({ predicate: q => typeof q.queryKey[0] === 'string' && /^\/api\/staff-nfc\/payments\/\d+\/receipt$/.test(q.queryKey[0]) });
   };
   const runVerify = (cb: CallbackParams) => {
-    if (!cb.reference || !cb.transactionId) { setMessage({ tone: 'warn', text: 'The provider return did not include a transaction ID, so payment cannot be verified yet. Nothing has been marked paid.' }); return; }
-    verify.mutate({ data: { reference: cb.reference, providerTransactionId: cb.transactionId }, params }, {
+    if (!cb.reference) { setMessage({ tone: 'warn', text: 'The provider return did not include a payment reference. Nothing has been marked paid.' }); return; }
+    verify.mutate({ data: { reference: cb.reference, ...(cb.transactionId ? { providerTransactionId: cb.transactionId } : {}) }, params }, {
       onSuccess: res => {
         refetchOwn();
         setCallback(null);

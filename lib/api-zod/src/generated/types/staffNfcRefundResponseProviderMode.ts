@@ -12,5 +12,6 @@ export type StaffNfcRefundResponseProviderMode = typeof StaffNfcRefundResponsePr
 export const StaffNfcRefundResponseProviderMode = {
   SANDBOX: 'SANDBOX',
   DEVELOPMENT_MOCK: 'DEVELOPMENT_MOCK',
+  LIVE: 'LIVE',
   UNKNOWN: 'UNKNOWN',
 } as const;

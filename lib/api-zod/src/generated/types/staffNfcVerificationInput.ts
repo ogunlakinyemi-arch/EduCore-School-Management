@@ -18,5 +18,5 @@ export interface StaffNfcVerificationInput {
      * @maxLength 100
      * @pattern ^[A-Za-z0-9_-]+$
      */
-  providerTransactionId: string;
+  providerTransactionId?: string;
 }

@@ -98,7 +98,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/StaffNfcError" }
         "503":
-          description: No safe Flutterwave test credentials or explicitly enabled Development-only mock is configured
+          description: No safe provider configuration or separately approved Teacher LIVE release is available
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StaffNfcError" }
@@ -133,7 +133,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/StaffNfcError" }
         "503":
-          description: Configured test/sandbox provider is unavailable or the payment outcome is ambiguous
+          description: The selected test or LIVE provider is unavailable or the payment outcome is ambiguous
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StaffNfcError" }
@@ -351,7 +351,7 @@ paths:
               schema: { $ref: "#/components/schemas/StaffNfcWebhookAck" }
         "400": { description: Invalid body }
         "401": { description: Missing or invalid provider signature }
-        "503": { description: Flutterwave test credentials are not configured }
+        "503": { description: The mode-matched Flutterwave webhook verifier is not configured }
 components:
   responses:
     Unauthorized:
@@ -446,7 +446,7 @@ components:
       properties:
         id: { type: integer }
         provider: { type: string, enum: [FLUTTERWAVE, MOCK] }
-        providerMode: { type: string, enum: [SANDBOX, DEVELOPMENT_MOCK, UNKNOWN] }
+        providerMode: { type: string, enum: [SANDBOX, DEVELOPMENT_MOCK, LIVE, UNKNOWN] }
         status: { type: string, enum: [PENDING, PAID, FAILED, CANCELLED, REFUNDED, PARTIALLY_REFUNDED, RECONCILIATION_REQUIRED] }
         grossAmountMinor: { type: integer, minimum: 0 }
         providerFeeMinor: { type: ["integer", "null"], minimum: 0 }
@@ -521,7 +521,7 @@ components:
         subscriptionId: { type: integer }
         reference: { type: string }
         provider: { type: string, enum: [FLUTTERWAVE, MOCK] }
-        providerMode: { type: string, enum: [SANDBOX, DEVELOPMENT_MOCK] }
+        providerMode: { type: string, enum: [SANDBOX, DEVELOPMENT_MOCK, LIVE] }
         status: { type: string, enum: [PENDING, RECONCILIATION_REQUIRED] }
         grossAmountMinor: { type: integer, minimum: 1 }
         currency: { type: string, enum: [NGN] }
@@ -529,7 +529,7 @@ components:
     StaffNfcVerificationInput:
       type: object
       additionalProperties: false
-      required: [reference, providerTransactionId]
+      required: [reference]
       properties:
         reference: { type: string, minLength: 8, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" }
         providerTransactionId: { type: string, minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" }
@@ -581,7 +581,7 @@ components:
         requestedAmountMinor: { type: integer }
         refundedAmountMinor: { type: integer, minimum: 0 }
         allocationsReversed: { type: boolean }
-        providerMode: { type: string, enum: [SANDBOX, DEVELOPMENT_MOCK, UNKNOWN] }
+        providerMode: { type: string, enum: [SANDBOX, DEVELOPMENT_MOCK, LIVE, UNKNOWN] }
     StaffNfcPartnerResponse:
       type: object
       required: [partnerId, totals, items, nextCursor]

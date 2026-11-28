@@ -9971,6 +9971,7 @@ export type StaffNfcPaymentSummaryProviderMode = typeof StaffNfcPaymentSummaryPr
 export const StaffNfcPaymentSummaryProviderMode = {
   SANDBOX: 'SANDBOX',
   DEVELOPMENT_MOCK: 'DEVELOPMENT_MOCK',
+  LIVE: 'LIVE',
   UNKNOWN: 'UNKNOWN',
 } as const;
 
@@ -10180,6 +10181,7 @@ export type StaffNfcCheckoutResponseProviderMode = typeof StaffNfcCheckoutRespon
 export const StaffNfcCheckoutResponseProviderMode = {
   SANDBOX: 'SANDBOX',
   DEVELOPMENT_MOCK: 'DEVELOPMENT_MOCK',
+  LIVE: 'LIVE',
 } as const;
 
 export type StaffNfcCheckoutResponseStatus = typeof StaffNfcCheckoutResponseStatus[keyof typeof StaffNfcCheckoutResponseStatus];
@@ -10223,7 +10225,7 @@ export interface StaffNfcVerificationInput {
      * @maxLength 100
      * @pattern ^[A-Za-z0-9_-]+$
      */
-  providerTransactionId: string;
+  providerTransactionId?: string;
 }
 
 export interface StaffNfcPaymentResponse {
@@ -10308,6 +10310,7 @@ export type StaffNfcRefundResponseProviderMode = typeof StaffNfcRefundResponsePr
 export const StaffNfcRefundResponseProviderMode = {
   SANDBOX: 'SANDBOX',
   DEVELOPMENT_MOCK: 'DEVELOPMENT_MOCK',
+  LIVE: 'LIVE',
   UNKNOWN: 'UNKNOWN',
 } as const;
 
