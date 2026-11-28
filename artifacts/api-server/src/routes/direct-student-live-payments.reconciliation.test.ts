@@ -5,7 +5,7 @@ const state=vi.hoisted(()=>{
   class Blocked extends Error{
     constructor(public code:string,public statusCode=409){super(code);}
   }
-  return{list:vi.fn(),reconcile:vi.fn(),checkout:vi.fn(),Blocked};
+  return{list:vi.fn(),reconcile:vi.fn(),checkout:vi.fn(),history:vi.fn(),receipt:vi.fn(),Blocked};
 });
 vi.mock("@workspace/db",()=>({pool:{connect:vi.fn(),query:vi.fn()}}));
 vi.mock("../middlewares/auth",()=>({
@@ -24,6 +24,7 @@ vi.mock("../services/direct-student-live-payments",()=>({
   directAllocation:{amountMinor:320000,schoolShareMinor:0,broShareMinor:0,currency:"NGN"},
   directStudentReadiness:vi.fn(),startDirectStudentPayment:state.checkout,
   verifyDirectStudentPayment:vi.fn(),listUncertainDirectStudentAttempts:state.list,
+  listMyDirectStudentPayments:state.history,getDirectStudentPaymentReceipt:state.receipt,
   reconcileUncertainDirectStudentPayment:state.reconcile,
 }));
 import router from "./direct-student-live-payments";
@@ -47,7 +48,36 @@ describe("Owner direct student payment reconciliation route",()=>{
   beforeEach(()=>{
     vi.clearAllMocks();
     state.list.mockResolvedValue([]);
+    state.history.mockResolvedValue([]);
+    state.receipt.mockResolvedValue(null);
     state.reconcile.mockResolvedValue({id:12,reference:"SCV4_live_test_reference_1234",state:"PAID",checkoutUrl:null});
+  });
+
+  it("returns persisted direct payment history only to an active Student",async()=>{
+    state.history.mockResolvedValue([{id:12,receiptNumber:"YEC-D12",reference:"SCV4_live_test_reference_1234",
+      providerTransactionId:"901",providerReference:"FLW-901",amountMinor:320000,currency:"NGN",
+      studentId:31,studentName:"Student",schoolId:7,schoolName:"School",termId:4,termName:"Term",
+      status:"PAID",paidAt:"2026-11-28T00:00:00.000Z"}]);
+    const response=await request("/student/direct-student-live/payments","GET",undefined,{"x-role":"STUDENT"});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({payments:[{id:12,status:"PAID",amountMinor:320000}]});
+    expect(state.history).toHaveBeenCalledWith(expect.anything(),9);
+    const denied=await request("/student/direct-student-live/payments","GET",undefined,{"x-role":"SCHOOL_ADMIN"});
+    expect(denied.status).toBe(403);
+    expect(state.history).toHaveBeenCalledOnce();
+  });
+
+  it("returns a verified receipt through the shared read-only receipt route",async()=>{
+    state.receipt.mockResolvedValue({id:12,receiptNumber:"YEC-D12",reference:"SCV4_live_test_reference_1234",
+      providerTransactionId:"901",providerReference:"FLW-901",amountMinor:320000,currency:"NGN",
+      studentId:31,studentName:"Student",schoolId:7,schoolName:"School",termId:4,termName:"Term",
+      status:"PAID",paidAt:"2026-11-28T00:00:00.000Z"});
+    const response=await request("/direct-student-live/attempts/12/receipt","GET",undefined,{"x-role":"SCHOOL_ADMIN"});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({id:12,studentId:31,termId:4,status:"PAID"});
+    expect(state.receipt).toHaveBeenCalledWith(expect.anything(),12,9);
+    state.receipt.mockResolvedValue(null);
+    expect((await request("/direct-student-live/attempts/12/receipt")).status).toBe(404);
   });
 
   it("lists uncertain attempts only for an active global Owner",async()=>{

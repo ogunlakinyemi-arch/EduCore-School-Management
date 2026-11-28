@@ -31,6 +31,64 @@ async function assertDirectOwner(c:Db,actorId:number){
     throw error;
   }
 }
+const verifiedDirectPaymentSelect=`SELECT a.id AS attempt_id,a.reference,a.provider_transaction_id,a.provider_reference,
+    a.verified_at,o.amount_minor,o.currency,o.student_id,
+    COALESCE(NULLIF(concat_ws(' ',to_jsonb(st)->>'first_name',to_jsonb(st)->>'last_name'),''),
+      'Student #'||st.id::text) AS student_name,o.school_id,
+    COALESCE(to_jsonb(sc)->>'name','School #'||sc.id::text) AS school_name,
+    o.academic_term_id,t.name AS term_name
+  FROM student_direct_live_attempts a
+  JOIN student_direct_live_obligations o ON o.id=a.obligation_id
+  JOIN students st ON st.id=o.student_id AND st.school_id=o.school_id
+  JOIN schools sc ON sc.id=o.school_id
+  JOIN academic_terms t ON t.id=o.academic_term_id AND t.school_id=o.school_id
+  WHERE a.state='PAID' AND a.verified_at IS NOT NULL
+    AND a.provider_transaction_id ~ '^[1-9][0-9]*$' AND a.provider_reference IS NOT NULL
+    AND o.amount_minor=320000 AND o.currency='NGN' AND o.school_share_minor=0 AND o.bro_share_minor=0
+    AND EXISTS(SELECT 1 FROM student_direct_live_events ev WHERE ev.attempt_id=a.id
+      AND ev.kind='PROVIDER_PAYMENT_VERIFIED' AND ev.details->>'transactionId'=a.provider_transaction_id)`;
+function directPaymentReceipt(row:any){
+  const id=Number(row.attempt_id);
+  return{id,receiptNumber:`YEC-D${id}`,reference:row.reference,providerTransactionId:row.provider_transaction_id,
+    providerReference:row.provider_reference??null,amountMinor:Number(row.amount_minor),currency:row.currency,
+    studentId:Number(row.student_id),studentName:row.student_name,schoolId:Number(row.school_id),
+    schoolName:row.school_name,termId:Number(row.academic_term_id),termName:row.term_name,
+    status:"PAID" as const,paidAt:new Date(row.verified_at).toISOString()};
+}
+/** Read the signed-in Student's persisted, provider-verified direct-payment history only. */
+export async function listMyDirectStudentPayments(pool:StudentSubscriptionSqlPool,userId:number){
+  const c=await pool.connect();
+  try{
+    const rows=(await c.query(`${verifiedDirectPaymentSelect}
+      AND st.user_id=$1 AND EXISTS(SELECT 1 FROM app_users u WHERE u.id=$1 AND u.status='ACTIVE'
+        AND NOT EXISTS(SELECT 1 FROM school_memberships x WHERE x.user_id=u.id AND x.status='ACTIVE'
+          AND x.role IN ('DEVICE_ACTIVATION_OFFICER','COMPANY_ACCOUNTANT')))
+      AND EXISTS(SELECT 1 FROM school_memberships m WHERE m.user_id=$1 AND m.school_id=o.school_id
+        AND m.role='STUDENT' AND m.status='ACTIVE')
+      ORDER BY a.verified_at DESC,a.id DESC`,[userId])).rows;
+    return rows.map(directPaymentReceipt);
+  }finally{c.release();}
+}
+/** Same deterministic receipt read for an Owner, the school's finance staff, or the Student. */
+export async function getDirectStudentPaymentReceipt(pool:StudentSubscriptionSqlPool,attemptId:number,userId:number){
+  const c=await pool.connect();
+  try{
+    const row=(await c.query(`${verifiedDirectPaymentSelect}
+      AND a.id=$1 AND EXISTS(SELECT 1 FROM app_users u WHERE u.id=$2 AND u.status='ACTIVE'
+        AND NOT EXISTS(SELECT 1 FROM school_memberships x WHERE x.user_id=u.id AND x.status='ACTIVE'
+          AND x.role IN ('DEVICE_ACTIVATION_OFFICER','COMPANY_ACCOUNTANT')))
+      AND (
+        EXISTS(SELECT 1 FROM school_memberships owner_role WHERE owner_role.user_id=$2
+          AND owner_role.status='ACTIVE' AND owner_role.role='PLATFORM_OWNER' AND owner_role.school_id IS NULL)
+        OR EXISTS(SELECT 1 FROM school_memberships staff_role WHERE staff_role.user_id=$2
+          AND staff_role.school_id=o.school_id AND staff_role.status='ACTIVE'
+          AND staff_role.role IN ('SCHOOL_ADMIN','ACCOUNTANT'))
+        OR (st.user_id=$2 AND EXISTS(SELECT 1 FROM school_memberships student_role WHERE student_role.user_id=$2
+          AND student_role.school_id=o.school_id AND student_role.status='ACTIVE' AND student_role.role='STUDENT'))
+      ) LIMIT 1`,[attemptId,userId])).rows[0];
+    return row?directPaymentReceipt(row):null;
+  }finally{c.release();}
+}
 /** Owner-only read of attempts whose provider outcome still needs confirmation. */
 export async function listUncertainDirectStudentAttempts(pool:StudentSubscriptionSqlPool,actorId:number){
   const c=await pool.connect();

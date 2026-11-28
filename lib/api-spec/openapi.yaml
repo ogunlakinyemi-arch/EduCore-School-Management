@@ -6451,6 +6451,10 @@ paths:
     $ref: "./direct-student-live.yaml#/paths/~1platform~1direct-student-live~1uncertain-attempts"
   /platform/direct-student-live/attempts/{id}/reconcile:
     $ref: "./direct-student-live.yaml#/paths/~1platform~1direct-student-live~1attempts~1{id}~1reconcile"
+  /student/direct-student-live/payments:
+    $ref: "./direct-student-live.yaml#/paths/~1student~1direct-student-live~1payments"
+  /direct-student-live/attempts/{id}/receipt:
+    $ref: "./direct-student-live.yaml#/paths/~1direct-student-live~1attempts~1{id}~1receipt"
   /flutterwave/direct-student/callback:
     $ref: "./direct-student-live.yaml#/paths/~1flutterwave~1direct-student~1callback"
   /platform/direct-student-live/readiness:

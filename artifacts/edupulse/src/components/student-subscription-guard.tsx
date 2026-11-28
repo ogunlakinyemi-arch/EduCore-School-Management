@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'wouter';
 import { useGetMyStudentPlatformAccess,getGetMyStudentPlatformAccessQueryKey } from '@workspace/api-client-react';
+import { StudentDirectPaymentHistory } from '@/components/direct-student-payment-receipts';
 
 export function isStudentCorePage(path:string){
   const p=path.split('?')[0];
@@ -39,5 +40,8 @@ export function StudentSubscriptionGuard({active,actorId,path,children}:{
   </>;
 }
 export function StudentSubscriptionStatusPage(){
-  return <section className="panel space-y-4 p-5"><h1 className="display-font text-2xl font-bold">My school fees &amp; access</h1><StudentSubscriptionInstructions/><Link href="/my-fees" className="font-semibold underline">View school-issued fees</Link></section>;
+  return <div className="space-y-5">
+    <section className="panel space-y-4 p-5"><h1 className="display-font text-2xl font-bold">My school fees &amp; access</h1><StudentSubscriptionInstructions/><Link href="/my-fees" className="font-semibold underline">View school-issued fees</Link></section>
+    <StudentDirectPaymentHistory/>
+  </div>;
 }

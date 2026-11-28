@@ -3,6 +3,7 @@ import { useUser } from '@clerk/react';
 import { RefreshCw, Landmark, ShieldAlert, Receipt, CircleAlert } from 'lucide-react';
 import { Button, Field, StatusPill } from '@/components/shared';
 import { CurrentFinanceReceiptButton } from '@/components/current-finance-receipt';
+import { DirectStudentPaymentReceiptButton } from '@/components/direct-student-payment-receipts';
 import { BankRemittanceBatch, act, STUDENT_FEE_MINOR, type BankBatch } from '@/components/bank-remittance-batch';
 import { ExternalBroPayoutRecording } from './external-bro-payout-recording';
 import { SchoolSubscriptionTermPicker } from './school-subscription-term-picker';
@@ -381,6 +382,7 @@ function PaymentsAndRefunds({ data, fin, report, owner }: Ctx & { owner: boolean
             <td className="p-2"><StatusPill value={p.state} /></td>
             <td className="p-2"><span className="flex flex-wrap gap-2">
               {owner && p.netPaidMinor > 0 && p.paymentMethod!=='COMPANY_BANK' && <Button variant="outline" className="h-8 px-3 text-xs" onClick={() => { setRefundFor(p); setAmount(''); setReason(''); }} testId={`button-refund-${p.source}-${p.id}`}>Refund</Button>}
+              {p.source==='DIRECT' && <DirectStudentPaymentReceiptButton id={p.id} />}
               {p.paymentMethod==='COMPANY_BANK' && <span className="text-xs">Company bank · online refund unavailable</span>}
               {owner && <Button variant="quiet" className="h-8 px-3 text-xs" onClick={() => setReversal({ source: p.source, sourceId: p.id, ref: '' })} testId={`button-reversal-${p.source}-${p.id}`}>Record reversal</Button>}
             </span></td></tr>)}</tbody></table></div>}

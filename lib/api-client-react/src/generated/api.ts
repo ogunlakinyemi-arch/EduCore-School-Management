@@ -268,6 +268,7 @@ import type {
   DirectReleaseReviewInput,
   DirectStudentAssistanceInput,
   DirectStudentAttempt,
+  DirectStudentPaymentReceipt,
   DirectStudentReconciliationInput,
   DirectStudentScope,
   DiscrepancyResolutionInput,
@@ -614,6 +615,7 @@ import type {
   MedicalVisit,
   MedicalVisitInput,
   MedicalVisitPatch,
+  MyDirectStudentPayments,
   NfcCard,
   NfcFeeCollectionFilterOptions,
   NfcFeeCollectionOversight,
@@ -61422,6 +61424,154 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getReconcileDirectStudentAttemptMutationOptions(options));
     }
+
+export const getListMyDirectStudentPaymentsUrl = () => {
+
+
+
+
+  return `/api/student/direct-student-live/payments`
+}
+
+/**
+ * Active Student only. Reads the signed-in student's independently verified direct subscription payments.
+ */
+export const listMyDirectStudentPayments = async ( options?: Parameters<typeof customFetch>[1]): Promise<MyDirectStudentPayments> => {
+
+  return customFetch<MyDirectStudentPayments>(getListMyDirectStudentPaymentsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListMyDirectStudentPaymentsQueryKey = () => {
+    return [
+    `/api/student/direct-student-live/payments`
+    ] as const;
+    }
+
+
+export const getListMyDirectStudentPaymentsQueryOptions = <TData = Awaited<ReturnType<typeof listMyDirectStudentPayments>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyDirectStudentPayments>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMyDirectStudentPaymentsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMyDirectStudentPayments>>> = ({ signal }) => listMyDirectStudentPayments({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMyDirectStudentPayments>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListMyDirectStudentPaymentsQueryResult = NonNullable<Awaited<ReturnType<typeof listMyDirectStudentPayments>>>
+export type ListMyDirectStudentPaymentsQueryError = ErrorType<void>
+
+
+
+export function useListMyDirectStudentPayments<TData = Awaited<ReturnType<typeof listMyDirectStudentPayments>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyDirectStudentPayments>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListMyDirectStudentPaymentsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetDirectStudentPaymentReceiptUrl = (id: number,) => {
+
+
+
+
+  return `/api/direct-student-live/attempts/${id}/receipt`
+}
+
+/**
+ * Read-only original receipt for its Student, an authorized School Admin/Accountant, or active global Owner.
+ */
+export const getDirectStudentPaymentReceipt = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<DirectStudentPaymentReceipt> => {
+
+  return customFetch<DirectStudentPaymentReceipt>(getGetDirectStudentPaymentReceiptUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDirectStudentPaymentReceiptQueryKey = (id: number,) => {
+    return [
+    `/api/direct-student-live/attempts/${id}/receipt`
+    ] as const;
+    }
+
+
+export const getGetDirectStudentPaymentReceiptQueryOptions = <TData = Awaited<ReturnType<typeof getDirectStudentPaymentReceipt>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDirectStudentPaymentReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDirectStudentPaymentReceiptQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDirectStudentPaymentReceipt>>> = ({ signal }) => getDirectStudentPaymentReceipt(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDirectStudentPaymentReceipt>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDirectStudentPaymentReceiptQueryResult = NonNullable<Awaited<ReturnType<typeof getDirectStudentPaymentReceipt>>>
+export type GetDirectStudentPaymentReceiptQueryError = ErrorType<void>
+
+
+
+export function useGetDirectStudentPaymentReceipt<TData = Awaited<ReturnType<typeof getDirectStudentPaymentReceipt>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDirectStudentPaymentReceipt>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDirectStudentPaymentReceiptQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getVerifyDirectStudentLiveCallbackUrl = (params: VerifyDirectStudentLiveCallbackParams,) => {
   const normalizedParams = new URLSearchParams();

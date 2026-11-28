@@ -17,6 +17,9 @@ vi.mock('@/components/student-nfc-obligations',async original=>({
   StudentNfcObligationsPanel:()=>{f.platform();return <div>Platform subscription ₦3,200</div>;},
   useStudentNfcObligations:()=>{f.ledger();return{data:{rows:[{amountMinor:320000,status:'UNPAID'}]}};},
 }));
+vi.mock('@/components/direct-student-payment-receipts',()=>({
+  StudentDirectPaymentHistory:()=> <div>My platform subscription payment history</div>,
+}));
 vi.mock('@/components/shared',async original=>({
   ...await original<typeof import('@/components/shared')>(),useTenant:()=>({schoolId:1}),
 }));
@@ -42,8 +45,9 @@ it('keeps a genuinely school-proposed 3200-naira invoice visible instead of filt
   expect(html).toContain('SCHOOL-71');expect(html).toContain('₦3,200');
   expect(html).not.toContain('Platform subscription');expect(f.ledger).not.toHaveBeenCalled();
 });
-it('replaces the legacy student subscriptions entry with school-fee guidance, not the platform ledger',()=>{
+it('keeps school-fee guidance separate from the Student direct-payment history',()=>{
   const html=renderToStaticMarkup(<SubscriptionsRoute/>);
-  expect(html).toContain('school-issued invoices');expect(html).not.toMatch(/3,200|platform payment|Flutterwave/i);
+  expect(html).toContain('school-issued invoices');expect(html).toContain('My platform subscription payment history');
+  expect(html).not.toMatch(/Flutterwave checkout|Pay platform subscription/i);
   expect(f.platform).not.toHaveBeenCalled();expect(f.ledger).not.toHaveBeenCalled();
 });

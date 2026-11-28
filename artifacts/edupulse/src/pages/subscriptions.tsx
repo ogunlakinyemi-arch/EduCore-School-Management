@@ -668,8 +668,8 @@ function LegacySubscriptionsPage() {
     </div>
   );
 }
-// /subscriptions is also the Flutterwave return URL. School staff and the Owner get the legacy
-// receipt view plus the NFC ledger; families, students and teachers get only their scoped NFC ledger.
+// /subscriptions is also the Flutterwave return URL. Students see their own verified
+// direct-payment history; school staff and the Owner get their authorized finance views.
 export function SubscriptionsRoute() {
   const context = useGetAuthorizedContext().data;
   const {schoolId}=useTenant();

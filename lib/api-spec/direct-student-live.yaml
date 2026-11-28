@@ -163,6 +163,34 @@ paths:
         '404': {description: Attempt is unavailable for reconciliation}
         '409': {description: Provider evidence conflicts with the existing attempt}
         '503': {description: Schema or independent provider verification is unavailable}
+  /student/direct-student-live/payments:
+    get:
+      operationId: listMyDirectStudentPayments
+      tags: [subscriptions]
+      description: Active Student only. Reads the signed-in student's independently verified direct subscription payments.
+      responses:
+        '200':
+          description: Persisted direct-payment history; uncertain or unverified attempts are excluded.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MyDirectStudentPayments'}
+        '401': {description: Authentication required}
+        '403': {description: Active Student access required}
+  /direct-student-live/attempts/{id}/receipt:
+    get:
+      operationId: getDirectStudentPaymentReceipt
+      tags: [subscriptions]
+      description: Read-only original receipt for its Student, an authorized School Admin/Accountant, or active global Owner.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: Deterministic receipt for one persisted provider-verified direct payment.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DirectStudentPaymentReceipt'}
+        '401': {description: Authentication required}
+        '404': {description: Receipt is unavailable to this identity or is not verified}
   /flutterwave/direct-student/callback:
     get:
       operationId: verifyDirectStudentLiveCallback
@@ -223,3 +251,29 @@ components:
       required: [transactionId]
       properties:
         transactionId: {type: string, pattern: '^[1-9][0-9]{0,15}$'}
+    MyDirectStudentPayments:
+      type: object
+      required: [payments]
+      properties:
+        payments:
+          type: array
+          items: {$ref: '#/components/schemas/DirectStudentPaymentReceipt'}
+    DirectStudentPaymentReceipt:
+      type: object
+      required: [id, receiptNumber, reference, providerTransactionId, providerReference, amountMinor, currency, studentId, studentName, schoolId, schoolName, termId, termName, status, paidAt]
+      properties:
+        id: {type: integer, minimum: 1}
+        receiptNumber: {type: string, minLength: 1}
+        reference: {type: string, minLength: 1}
+        providerTransactionId: {type: string, pattern: '^[1-9][0-9]*$'}
+        providerReference: {type: [string, 'null']}
+        amountMinor: {type: integer, enum: [320000]}
+        currency: {type: string, enum: [NGN]}
+        studentId: {type: integer, minimum: 1}
+        studentName: {type: string}
+        schoolId: {type: integer, minimum: 1}
+        schoolName: {type: string}
+        termId: {type: integer, minimum: 1}
+        termName: {type: string}
+        status: {type: string, enum: [PAID]}
+        paidAt: {type: string, format: date-time}

@@ -30706,6 +30706,77 @@ export const ReconcileDirectStudentAttemptResponse = zod.object({
 })
 
 
+/**
+ * Active Student only. Reads the signed-in student's independently verified direct subscription payments.
+ */
+
+
+
+export const listMyDirectStudentPaymentsResponsePaymentsItemProviderTransactionIdRegExp = new RegExp('^[1-9][0-9]*$');
+
+
+
+
+
+export const ListMyDirectStudentPaymentsResponse = zod.object({
+  "payments": zod.array(zod.object({
+  "id": zod.number().int().min(1),
+  "receiptNumber": zod.string().min(1),
+  "reference": zod.string().min(1),
+  "providerTransactionId": zod.string().regex(listMyDirectStudentPaymentsResponsePaymentsItemProviderTransactionIdRegExp),
+  "providerReference": zod.string().nullable(),
+  "amountMinor": zod.literal(320000),
+  "currency": zod.enum(['NGN']),
+  "studentId": zod.number().int().min(1),
+  "studentName": zod.string(),
+  "schoolId": zod.number().int().min(1),
+  "schoolName": zod.string(),
+  "termId": zod.number().int().min(1),
+  "termName": zod.string(),
+  "status": zod.enum(['PAID']),
+  "paidAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * Read-only original receipt for its Student, an authorized School Admin/Accountant, or active global Owner.
+ */
+
+
+
+export const GetDirectStudentPaymentReceiptParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+
+
+
+export const getDirectStudentPaymentReceiptResponseProviderTransactionIdRegExp = new RegExp('^[1-9][0-9]*$');
+
+
+
+
+
+export const GetDirectStudentPaymentReceiptResponse = zod.object({
+  "id": zod.number().int().min(1),
+  "receiptNumber": zod.string().min(1),
+  "reference": zod.string().min(1),
+  "providerTransactionId": zod.string().regex(getDirectStudentPaymentReceiptResponseProviderTransactionIdRegExp),
+  "providerReference": zod.string().nullable(),
+  "amountMinor": zod.literal(320000),
+  "currency": zod.enum(['NGN']),
+  "studentId": zod.number().int().min(1),
+  "studentName": zod.string(),
+  "schoolId": zod.number().int().min(1),
+  "schoolName": zod.string(),
+  "termId": zod.number().int().min(1),
+  "termName": zod.string(),
+  "status": zod.enum(['PAID']),
+  "paidAt": zod.coerce.date()
+})
+
+
 export const VerifyDirectStudentLiveCallbackQueryParams = zod.object({
   "tx_ref": zod.coerce.string(),
   "transaction_id": zod.coerce.string()

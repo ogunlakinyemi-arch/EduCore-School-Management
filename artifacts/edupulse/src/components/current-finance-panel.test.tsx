@@ -203,11 +203,15 @@ describe('connected finance', () => {
   });
   it('bulk receipts/recovery follow backend phases; school users cannot create refunds; BRO selects REQUESTED unrequested', () => {
     f.result = { isLoading: false, isError: false, refetch: vi.fn(), data: { ...overview, bro: false,
-      payments: [{ id: 5, source: 'BULK', studentName: 'Tolu', studentId: 1, schoolId: 2, termId: 3, reference: 'R1', state: 'VERIFIED', amountMinor: 320000, refundedMinor: 0, netPaidMinor: 320000 }],
+      payments: [
+        { id: 5, source: 'BULK', studentName: 'Tolu', studentId: 1, schoolId: 2, termId: 3, reference: 'R1', state: 'VERIFIED', amountMinor: 320000, refundedMinor: 0, netPaidMinor: 320000 },
+        { id: 41, source: 'DIRECT', studentName: 'Ada', studentId: 33, schoolId: 2, termId: 3, reference: 'SCV4_live_fixture_12345678', state: 'PAID', amountMinor: 320000, refundedMinor: 0, netPaidMinor: 320000 },
+      ],
       batches: [{ id: 9, reference: 'B9', state: 'RECOVERY_REQUIRED', amountMinor: 640000, checkoutUrl: null, items: [
         { id: 1, studentId: 1, studentName: 'Tolu', state: 'POSTED', error: null }, { id: 2, studentId: 2, studentName: 'Ada', state: 'UNRESOLVED', error: null }] }] } };
     const html = renderToStaticMarkup(<ConnectedFinancePanel mode="school" schoolId={2} />);
     expect(html).toContain('button-recover-batch-9'); expect(html).toContain('button-receipt-9-1'); expect(html).not.toContain('button-receipt-9-2');
+    expect(html).toContain('button-direct-student-receipt-41');
     expect(html).not.toContain('button-refund-BULK-5'); expect(html).toContain('refund-owner-review');
     f.result = { isLoading: false, isError: false, refetch: vi.fn(), data: { ...overview, entitlements: [
       { ...overview.entitlements[0], key: 'B:2', state: 'REQUESTED', requestId: null, available: false },

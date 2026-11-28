@@ -2,7 +2,8 @@ import { Router,type Request,type Response } from "express";
 import { z } from "zod";
 import { pool } from "@workspace/db";
 import {ListUncertainDirectStudentAttemptsResponse,ReconcileDirectStudentAttemptParams,
-  ReconcileDirectStudentAttemptBody,ReconcileDirectStudentAttemptResponse} from "@workspace/api-zod";
+  ReconcileDirectStudentAttemptBody,ReconcileDirectStudentAttemptResponse,GetDirectStudentPaymentReceiptParams,
+  GetDirectStudentPaymentReceiptResponse,ListMyDirectStudentPaymentsResponse} from "@workspace/api-zod";
 import { requireAuthentication,getUserContext } from "../middlewares/auth";
 import { directLiveConfiguration } from "../lib/flutterwave-direct-live-config";
 import {readStudentRollout} from "../services/student-platform-rollout";
@@ -10,6 +11,7 @@ import {ownerBankTransferInstructions} from "../services/owner-bank-transfer-ins
 import {verifyPublicCurrentBulk} from "../services/current-bulk-subscriptions";
 import { authenticateDirectStudentWebhook,directStudentReadiness,startDirectStudentPayment,
   verifyDirectStudentPayment,listUncertainDirectStudentAttempts,reconcileUncertainDirectStudentPayment,
+  getDirectStudentPaymentReceipt,listMyDirectStudentPayments,
   DirectPaymentBlocked } from "../services/direct-student-live-payments";
 const router=Router();
 const positive=z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -27,6 +29,28 @@ const safeError=(res:Response,e:unknown)=>{
   res.status(e instanceof DirectPaymentBlocked?e.statusCode:503)
     .json({error:e instanceof DirectPaymentBlocked?e.code:"DIRECT_LIVE_PAYMENT_UNAVAILABLE"});
 };
+router.get("/student/direct-student-live/payments",requireAuthentication(),async(req,res):Promise<void>=>{
+  res.setHeader("Cache-Control","private, no-store");
+  const context=getUserContext(req);
+  if(context.user.status!=="ACTIVE"||!context.roles.some(role=>role.role==="STUDENT"&&role.status==="ACTIVE")){
+    res.status(403).json({error:"Active Student access required."});return;
+  }
+  try{
+    res.json(ListMyDirectStudentPaymentsResponse.parse({
+      payments:await listMyDirectStudentPayments(pool,context.user.id),
+    }));
+  }catch(e){safeError(res,e);}
+});
+router.get("/direct-student-live/attempts/:id/receipt",requireAuthentication(),async(req,res):Promise<void>=>{
+  res.setHeader("Cache-Control","private, no-store");
+  const params=GetDirectStudentPaymentReceiptParams.safeParse(req.params);
+  if(!params.success){res.status(400).json({error:"Invalid direct payment ID."});return;}
+  try{
+    const receipt=await getDirectStudentPaymentReceipt(pool,params.data.id,getUserContext(req).user.id);
+    if(!receipt){res.status(404).json({error:"Verified receipt is unavailable."});return;}
+    res.json(GetDirectStudentPaymentReceiptResponse.parse(receipt));
+  }catch(e){safeError(res,e);}
+});
 router.get("/schools/:schoolId/platform-subscriptions/transfer-instructions",requireAuthentication(),async(req,res)=>{
   res.setHeader("Cache-Control","private, no-store");
   const sid=positive.safeParse(req.params.schoolId),s=scope.safeParse(req.query);

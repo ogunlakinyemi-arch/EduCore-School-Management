@@ -16975,6 +16975,57 @@ export interface DirectStudentReconciliationInput {
   transactionId: string;
 }
 
+export type DirectStudentPaymentReceiptAmountMinor = typeof DirectStudentPaymentReceiptAmountMinor[keyof typeof DirectStudentPaymentReceiptAmountMinor];
+
+
+export const DirectStudentPaymentReceiptAmountMinor = {
+  NUMBER_320000: 320000,
+} as const;
+
+export type DirectStudentPaymentReceiptCurrency = typeof DirectStudentPaymentReceiptCurrency[keyof typeof DirectStudentPaymentReceiptCurrency];
+
+
+export const DirectStudentPaymentReceiptCurrency = {
+  NGN: 'NGN',
+} as const;
+
+export type DirectStudentPaymentReceiptStatus = typeof DirectStudentPaymentReceiptStatus[keyof typeof DirectStudentPaymentReceiptStatus];
+
+
+export const DirectStudentPaymentReceiptStatus = {
+  PAID: 'PAID',
+} as const;
+
+export interface DirectStudentPaymentReceipt {
+  /** @minimum 1 */
+  id: number;
+  /** @minLength 1 */
+  receiptNumber: string;
+  /** @minLength 1 */
+  reference: string;
+  /** @pattern ^[1-9][0-9]*$ */
+  providerTransactionId: string;
+  /** @nullable */
+  providerReference: string | null;
+  amountMinor: DirectStudentPaymentReceiptAmountMinor;
+  currency: DirectStudentPaymentReceiptCurrency;
+  /** @minimum 1 */
+  studentId: number;
+  studentName: string;
+  /** @minimum 1 */
+  schoolId: number;
+  schoolName: string;
+  /** @minimum 1 */
+  termId: number;
+  termName: string;
+  status: DirectStudentPaymentReceiptStatus;
+  paidAt: string;
+}
+
+export interface MyDirectStudentPayments {
+  payments: DirectStudentPaymentReceipt[];
+}
+
 export interface DirectReleaseFacts {
   schoolId: number;
   termId: number;
