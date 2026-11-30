@@ -1,5 +1,172 @@
 # Automatic school-local 10:00 attendance closure
 
+## Registered Bobadex terminal inspection — 2026-11-30
+
+**Result: registration and historical operation verified; signed late-sync
+compatibility NOT VERIFIED. No safe adapter-only resolution was established.**
+Inspection used scoped SELECTs through the Production read-only database route,
+not device commands, credentials or an application-database write connection.
+These are database observations, not a live physical-device health test or a
+new certification of the deployment's database binding.
+
+### 1. Actual registration and configuration
+
+| Item | Observed value / evidence |
+|---|---|
+| School | Bobadex Group of Schools, numeric ID **7**, status `active` |
+| Device | Numeric ID **3**, name **Main Gate**, registered serial **DEVICE-1000** |
+| Protocol identifier | Current protocol maps numeric device 3 to **EDUCORE03** and school 7 to **SCH07**. The registry stores numeric IDs; receipts do not retain the original wire spelling. |
+| Registered hardware type | **NFC**; this is not evidence of a particular manufacturer/model or fingerprint capability |
+| Registration | Created **2026-10-24 11:17:00.617 UTC**, `ACTIVE`, `CONFIGURED` |
+| School binding | Existing `(device_id=3, school_id=7)` binding, created at registration; preserved |
+| Attendance direction | **ENTRY_EXIT**, retained configuration audit **327**, 2026-10-24 11:43:08.201 UTC |
+| Last seen / authenticated use | Last seen **2026-11-23 12:55:08.122 UTC**; current credential last used **12:55:08.092 UTC** that day |
+| Credential lifecycle | One `ACTIVE` credential record (**8**, no recorded expiry), four older `REVOKED` records. No credential identifier, hash or secret value was retrieved. |
+| Owner inventory-reader context | Latest Owner binding audit **637** says `RELEASED`; it is not an active Owner-capture authorization |
+| Campus security-reader registration | No `security_readers` row for this school/device; do not invent campus-reader permissions |
+| School offline configuration | Latest schedule audit **748**, revision **4**, `Africa/Lagos`, `rules.offlineSync=true`, `offlineMaxHours=72` |
+| Automatic closure setting | That saved schedule has **no explicit `automaticClosureEnabled` field**; the current schedule parser defaults it to `false`. No setting was written or enabled. |
+| Model, firmware build, signing profile, secure-clock/queue capabilities | **Not recorded in the inspected registry or registration audit.** Related device tables expose no model/firmware/capability columns. Registration audit **325** contains no metadata. |
+
+The actual serial remains `DEVICE-1000`; a proposed or documented hardware
+identity correction is not evidence that it was applied. No serial, binding,
+credential, registration, status, direction or device history was changed.
+
+### 2. Existing event evidence
+
+- **195** retained `NFC_TERMINAL_EVENT` receipts for school 7/device 3:
+  **17 SUCCESS**, **178 DENIED**, spanning **2026-10-24 to 2026-11-23**.
+  There are **195 distinct retained event keys**. This alone does not prove
+  physical event uniqueness or how often an exact retry reached the endpoint.
+- The database contains **17 accepted school gate attendance rows**, plus one
+  derived classroom-entry row. The derived row is not an additional physical tap.
+- Latest receipts **825** and **827** correspond to accepted ENTRY/EXIT rows
+  **17** and **18** on 23 November. Receipt 825 retained original timestamp
+  `2026-11-23T13:48:46`, normalized instant `2026-11-23T12:48:46.000Z`,
+  and receipt time `2026-11-23T12:49:23.219Z`.
+- Actual delayed history exists: attendance row **1** recorded an entry at
+  **2026-10-24 08:35 WAT**, received at **12:44:22.557 WAT**, and retained
+  `PRESENT`. Row **12** is an exit received roughly 50 hours after its recorded
+  instant. These demonstrate historical offline ingestion, **not signed
+  reconciliation after automatic closure**.
+- None of the 195 receipts has a retained top-level signature, verification
+  verdict, HMAC, firmware/model or capabilities field. Request headers are not
+  retained. **Absence of stored proof does not prove the terminal never sent a
+  signature or lacks signing support.**
+- Some newer denials retain `DUPLICATE_SUPPRESSED` or `CARD_INELIGIBLE`. Older
+  receipts lack the newer scan-reason field; their cause was not guessed.
+
+### 3. Authentication, event identity and offline behavior
+
+The existing software path is JSON **POST `/v1/terminal/events`**, authenticated
+using `Authorization: Bearer <device credential>`. Device authentication checks
+the registered credential hash and current school/device authorization; the
+adapter rechecks active/configured state inside its transaction. Historical
+successful receipts are consistent with this path; no request was sent to the
+terminal or its endpoint during this inspection.
+
+The terminal supplies `event_id`; all observed IDs are 20–27 characters using
+letters/digits/hyphens/underscores. Its firmware's ID-generation algorithm is
+**not recorded**. The server generates:
+
+- `eventKey = SHA256(JSON.stringify([numericDeviceId, originalEventId]))`
+- A separate SHA-256 fingerprint of the canonical vendor event, including
+  normalized UID and original timestamp spelling.
+- Shared-handler idempotency identity `vendor:<eventKey>`.
+
+Those hashes support identity/conflict detection; they are **not keyed
+per-event signatures**. Advisory locks, durable receipts, fingerprint conflict
+checks and attendance dedupe protect exact retries; changed data under an
+existing event ID is rejected. Existing success replays recheck current
+eligibility. A different event ID also meets the existing scan duplicate window.
+
+Vendor timestamps without an offset are interpreted as WAT and retained along
+with the UTC instant. Calendar/range validation rejects malformed dates, times
+over five minutes into the future and times over 366 days old. The shared
+attendance handler further enforces the school's offline permission/window
+(Bobadex: 72 hours for delayed submissions) and stable idempotency identity.
+These are bounds, **not independent evidence of a trustworthy physical clock**.
+The optional incoming `firmware` field participates in the fingerprint but is
+not retained separately, so its value cannot be recovered from that hash.
+
+### 4. Exact signing incompatibility and correction decision
+
+1. The adapter authenticates the **Bearer** credential and passes authenticated
+   device context to the shared handler. The HMAC verifier instead reads
+   **`X-Device-Credential`** from the original request. A normal Bearer-only
+   request therefore supplies no HMAC verification key to that helper.
+2. The current `EDUCORE_ATTENDANCE_V1` payload signs school/device numeric IDs,
+   resolved student/person identity, normalized attendance type, identification
+   method, UTC instant and `vendor:<eventKey>`. Bobadex's wire protocol supplies
+   card UID, `CARD_SCAN`, original event ID and timestamp instead. In
+   `ENTRY_EXIT` mode the attendance type also depends on server-side state.
+3. No retained record establishes that Bobadex firmware can construct that exact
+   canonical payload, sign it or preserve the signature through offline retries.
+   The strict JSON parser does not accept an extra `signature` body field.
+
+**Fix implemented: none.** Copying a header alone would not establish the missing
+canonical signing contract or historical proof. Generating a signature on the
+server at receipt time would fabricate pre-cutoff attestation and was not done.
+Nor should callers supply an independent second credential merely to satisfy
+the verifier: any future adapter must bind verification explicitly to the
+credential already authenticated for this device.
+
+### 5. Compatibility with 10:00 closure
+
+| Requirement | Result and limit |
+|---|---|
+| Preserve valid before-10:00 attendance arriving later | **Historical legacy ingestion observed**, including row 1 above. **NOT VERIFIED for this physical terminal with closure enabled**; it needs a supported signed-event contract. |
+| Reject fabricated/invalid proof and late NFC attempts | **Previously verified in the 19-check isolated application suite**, and confirmed by current cutoff source inspection. With closure enabled, a fresh pre-cutoff timestamp submitted after cutoff requires valid proof; a post-cutoff scan cannot clear an existing automatic absence. This is not new physical-device acceptance evidence. |
+| No duplicate attendance on retries | **PASS in focused mocked endpoint regression checks**; real PostgreSQL dedupe/concurrency evidence remains the earlier 19 checks. Retained receipts are consistent with durable replay handling. |
+| Preserve Bobadex terminal registration and existing operation | **Registration preserved; historical successful operation observed.** No write, reset, physical command or activation was performed. Current connectivity/hardware operation was not newly tested. |
+
+### 6. Checks performed for this inspection
+
+- Scoped read-only Production registration, binding, credential-lifecycle,
+  configuration, catalog, receipt and attendance queries. No raw credentials,
+  credential hashes, student names or card UIDs were selected.
+- **14 existing focused endpoint/parser checks passed**, zero failures:
+  11 selected checks for mapped IDs, revoked/inactive authorization, exact replay,
+  lost-response recovery, durable denial, duplicate suppression and timestamp
+  validation; then three separate conflicting-reuse cases for changed UID,
+  firmware and timestamp. Non-selected cases were skipped by the name filter.
+- These checks used mocked persistence and notification/security integrations,
+  synthetic events and a clean child environment; no real notifications or
+  shared-database writes. They are software regression evidence, not fabricated
+  Bobadex attendance events.
+- The **19 real-PostgreSQL checks were not repeated**, nor were the earlier broad
+  299 backend/34 frontend checks. No runtime source changed, so no workflow
+  restart, deployment or UI re-verification was needed.
+
+### 7. Precisely what remains missing
+
+Existing records cannot supply the hardware model/build, the supported signed
+wire envelope/key-version profile, or guarantees for secure time and immutable
+offline queueing. Obtain those facts from existing vendor/firmware evidence
+before changing the protocol; do not infer unsupported hardware from missing
+database fields.
+
+If the firmware cannot already do it, the device-side change must:
+
+1. Create a stable unique event ID and retain the original event data/time.
+2. Sign an agreed versioned, canonical envelope with HMAC-SHA256 (or a separately
+   reviewed stronger device-signing scheme), covering device/school identity,
+   original event identity, card/person binding, method/type and original instant.
+3. Preserve that envelope/signature unchanged across power loss and retries,
+   and provide clock synchronization/rollback guarantees. A signature alone
+   authenticates a claimed time; it does not prove clock accuracy.
+4. Send the agreed signature/version with offline events. A narrowly scoped
+   server adapter must validate it using the authenticated device key and map
+   the signed raw event into existing attendance logic without weakening card,
+   school, cutoff, offline-age or replay checks.
+
+A signed fictional-identity test capture and focused endpoint acceptance are
+then required before a separately authorized pilot. **Bobadex closure remains
+unactivated; full signed-terminal compatibility/publication approval remains
+blocked.** No migrations, real sends, device commands or publishing occurred.
+This inspection changed only this report and the existing vendor-inspection
+policy memory; no runtime adapter or terminal configuration was changed.
+
 ## Final verification follow-up — 2026-11-30
 
 This section records the final follow-up results. The earlier 299 backend and 34
@@ -9,7 +176,7 @@ and removed.
 
 | Area | Status | Evidence / limitation |
 | --- | --- | --- |
-| Actual terminal signing | **NOT VERIFIED** | No firmware source, signed physical-device capture or vendor signing acceptance evidence has been established. Application HMAC code is not hardware evidence. |
+| Actual terminal signing | **NOT VERIFIED** | Bobadex's device 3 registration and retained receipts were inspected above. They establish historical operation, not a signed-event profile, firmware build or physical signing acceptance. |
 | Real PostgreSQL concurrency | **PASS — isolated fixture scope** | 19 new focused checks passed using PostgreSQL 16.10, real queries/transactions and concurrent connections. At least two workers were directly observed waiting on PostgreSQL advisory locks. This is not serving-target schema certification. |
 | Offline reconciliation | **PASS for application helpers on real PostgreSQL; actual vendor hardware NOT VERIFIED** | Signed pre-cutoff evidence reconciled immutable absence, including a concurrent closure/sync race. Unsigned, invalid/tampered and post-cutoff evidence was rejected by the tested helper path. The vendor contract gap remains. |
 | Timezone/cutoff | **PASS — tested cases** | Africa/Lagos and America/New_York closed independently at their own logical 10:00. Persisted 09:59:59 and exactly 10:00 entries survived a 10:00:15 evaluation. Holidays, leave, non-working weekdays, approved closures and inactive terms were respected. |

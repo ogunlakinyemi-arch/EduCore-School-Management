@@ -19,3 +19,17 @@ Keep isolated terminal startup separate from the normal server import path, and 
 **Why:** Normal startup performs a database identity probe before checking its worker-pause flag. A pause alone therefore cannot satisfy a no-database-access startup check. The local-only test prerequisite deliberately avoids shared database credentials and does not provision or prove server/schema readiness.
 
 **How to apply:** Independently approve/provision the disposable named local target before any actual scan. Configuration/filesystem verification is not database authentication or hardware evidence; do not claim staging exists merely because the safety gate passes.
+
+Inspect existing registered-terminal configuration and retained attendance
+receipts before asking the user again for the model, firmware or configuration.
+Missing stored signing evidence is not proof that the hardware lacks signing.
+
+**Why:** The user explicitly required inspection of the already-registered
+Bobadex terminal instead of repeating a request for information the system might
+already hold.
+
+**How to apply:** Use authorized, scoped read-only registration/configuration
+and event evidence without retrieving credentials or personal payloads. Report
+exactly which facts were not retained, distinguish request authentication and
+unkeyed payload hashes from per-event signatures, and never replace/reset a
+working terminal to fill those evidence gaps.
