@@ -98,6 +98,48 @@ describe('connected finance', () => {
       expect(dom.host.querySelector('[data-testid="button-reset-finance-scope"]')).not.toBeNull();
     }finally{await dom.close();}
   });
+  it.each([390,1280])('keeps selectable finance scopes through query and browser refresh at %i px',async width=>{
+    Object.defineProperty(window,'innerWidth',{configurable:true,value:width});
+    f.queries=[];
+    f.result={data:{...overview,owner:true,bro:false,blockers:[],
+      schools:[{id:2,name:'Fictional School A'},{id:3,name:'Fictional School B'}],
+      terms:[{id:21,schoolId:2,name:'Term A'},{id:31,schoolId:3,name:'Term B'}]},refetch:vi.fn()};
+    let dom=await ownerDom();
+    try{
+      await dom.render();
+      const school=dom.host.querySelector<HTMLSelectElement>('[data-testid="select-finance-school"]')!;
+      const term=dom.host.querySelector<HTMLSelectElement>('[data-testid="select-finance-term"]')!;
+      expect(school.value).toBe('');
+      expect(school.options[0].textContent).toContain('network overview');
+      expect(term.disabled).toBe(true);
+      await dom.select('select-finance-school','2');
+      expect(school.value).toBe('2');
+      expect([...term.options].map(o=>o.value)).toEqual(['','21']);
+      await dom.select('select-finance-term','21');
+      expect(term.value).toBe('21');
+      await dom.click('button-refresh-finance-owner');
+      expect(school.value).toBe('2');expect(term.value).toBe('21');
+      expect(f.queries.at(-1)).toEqual({schoolId:2,termId:21,view:'OWNER'});
+      await dom.close();
+      dom=await ownerDom();
+      await dom.render();
+      expect(dom.host.querySelector<HTMLSelectElement>('[data-testid="select-finance-school"]')!.value).toBe('2');
+      expect(dom.host.querySelector<HTMLSelectElement>('[data-testid="select-finance-term"]')!.value).toBe('21');
+    }finally{await dom.close();}
+  });
+  it('shows the network-wide commission records when All Schools is selected',()=>{
+    const data={...overview,owner:true,bro:false,blockers:[],schools:[{id:2,name:'Fictional School A'},{id:3,name:'Fictional School B'}],
+      terms:[{id:21,schoolId:2,name:'Term A'},{id:31,schoolId:3,name:'Term B'}],
+      entitlements:[overview.entitlements[0],{...overview.entitlements[0],key:'D:2',studentId:2,studentName:'Fictional Student B',
+        schoolId:3,schoolName:'Fictional School B',termId:31,termName:'Term B'}]};
+    f.queries=[];f.result={isLoading:false,isError:false,data,refetch:vi.fn()};
+    const html=renderToStaticMarkup(<ConnectedFinancePanel mode="owner" ownerView="commissions"/>);
+    expect(f.queries.at(-1)).toEqual({view:'OWNER'});
+    expect(html).toContain('All schools · network overview');
+    expect(html).toContain('Fictional School A');
+    expect(html).toContain('Fictional School B');
+    expect(html).toContain('₦300.00');
+  });
   it('converts NGN to integer minor units', () => {
     expect(toMinor('1,500')).toBe(150000); expect(toMinor('12.5')).toBe(1250);
     expect(toMinor('0')).toBeNull(); expect(toMinor('-3')).toBeNull(); expect(toMinor('1.234')).toBeNull();

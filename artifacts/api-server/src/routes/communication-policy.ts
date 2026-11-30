@@ -26,11 +26,17 @@ async function ownerReadiness(db:Pick<typeof pool,"query">){
   const readiness=notificationChannelReadiness();
   if(!ownerNotificationDevelopment())return readiness;
   const [controls,availability]=await Promise.all([loadOwnerDeliveryControls(db),deliveryAvailability(db)]);
+  const baseReadiness=notificationChannelReadiness();
   for(const channel of ["SMS","PUSH","TELEGRAM"] as const){
     readiness[channel].deliveryReady=availability[channel];
-    readiness[channel].deliveryHold=availability[channel]?null:controls.paused
-      ?"Owner notification-only delivery is paused. Protected payment and subscription jobs remain independent."
-      :"Owner channel enablement, eligible recipient selection or provider readiness is required.";
+    readiness[channel].deliveryHold=availability[channel]?null:
+      controls.paused||!controls.activatedAt
+        ?"Owner notification-only delivery is paused or not activated. Protected payment and subscription jobs remain independent."
+        :channel==="SMS"&&!controls.smsEnabled
+          ?"The Owner SMS delivery control is not enabled."
+          :!baseReadiness[channel].configurationReady
+            ?baseReadiness[channel].configurationDetail
+            :"Owner channel enablement, eligible recipient selection or the external-delivery launch hold is blocking delivery.";
   }
   return readiness;
 }

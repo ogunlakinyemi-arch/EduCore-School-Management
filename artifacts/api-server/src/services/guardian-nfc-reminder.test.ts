@@ -175,16 +175,17 @@ it.each([true,false,undefined])("requires explicit SMS consent and keeps standar
  await queueWeeklyFinancialReminders(pool,monday());
  expect([...f.deliveries].map(x=>x.split(":")[1]).sort()).toEqual(enabled?["IN_APP","PUSH","SMS"]:["IN_APP","PUSH"]);
 });
-it("retains Owner ceilings and the narrow scheduled NFC SMS purpose",async()=>{
+it("retains Owner ceilings and scopes scheduled guardian SMS to its own student",async()=>{
  const pool=poolFixture();f.policy.events.NFC_REMINDER.allowed=["IN_APP"];f.policy.events.NFC_REMINDER.defaults=["IN_APP"];
  await queueWeeklyFinancialReminders(pool,monday());
  expect([...f.deliveries]).toEqual(["1:IN_APP"]);
  const n=f.notifications[0];
  expect(notificationEvent(n.category,n.eventKey)).toBe("NFC_REMINDER");
- expect(smsNotificationAllowed(n.category,n.eventKey,71)).toBe(true);
- expect(smsNotificationAllowed("FINANCE",n.eventKey,71)).toBe(false);
- expect(smsNotificationAllowed(n.category,n.eventKey,72)).toBe(false);
- expect(smsNotificationAllowed(n.category,"UNSCHEDULED_NFC",71)).toBe(false);
+ expect(smsNotificationAllowed(n.category,n.eventKey,71,"NFC_REMINDER")).toBe(true);
+ expect(smsNotificationAllowed("FINANCE",n.eventKey,71,"NFC_REMINDER")).toBe(false);
+ expect(smsNotificationAllowed(n.category,n.eventKey,72,"NFC_REMINDER")).toBe(false);
+  expect(smsNotificationAllowed(n.category,"UNSCHEDULED_NFC",71,"NFC_REMINDER")).toBe(true);
+  expect(smsNotificationAllowed(n.category,"UNSCHEDULED_NFC",71,"UNKNOWN_EVENT")).toBe(false);
 });
 it("keeps guardian, internal finance and the teacher's own reminders separate",async()=>{
  f.finance=[7];f.employees=[{id:80,userId:8}];

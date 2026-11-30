@@ -89,7 +89,7 @@ it("stops queued fee SMS if the recipient withdraws consent",async()=>{
  const t=fixture();t.f.preferences=[{channel:"SMS",enabled:false}];
  expect((await dispatchCommunicationDeliveries(t.pool,5,{providers:t.providers,now})).skipped).toBe(1);
  expect(t.send).not.toHaveBeenCalled();
- expect(t.f.calls.some(c=>c.sql.includes("SMS requires an approved event and explicit recipient consent"))).toBe(true);
+  expect(t.f.calls.some(c=>c.sql.includes("SMS requires an Owner-selected event and explicit recipient consent"))).toBe(true);
 });
 it("routes a fresh authorized and consented fee reminder through the existing engine to a no-network adapter only",async()=>{
  const t=fixture();t.f.preferences=[{channel:"SMS",enabled:true}];

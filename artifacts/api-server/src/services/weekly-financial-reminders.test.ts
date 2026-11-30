@@ -110,9 +110,10 @@ it("honors school channel selections and Owner ceilings while preserving narrow 
  policy.events.FINANCE!.allowed=["IN_APP"];
  expect(financialReminderSelectedChannels(policy,"FINANCE",1)).toEqual(["IN_APP"]);
  const key=financialReminderScope("2027-01-25","FEE",44,9)+feeReminderDigest(row());
- expect(smsNotificationAllowed("FINANCE",key,71)).toBe(true);
- expect(smsNotificationAllowed("FINANCE","ORDINARY_FINANCE:44",71)).toBe(false);
- expect(smsEventAllowed("FINANCIAL_WEEKLY")).toBe(true);expect(smsEventAllowed("FINANCE")).toBe(false);
+ expect(smsNotificationAllowed("FINANCE",key,71,"FINANCE")).toBe(true);
+ expect(smsNotificationAllowed("FINANCE","ORDINARY_FINANCE:44",71,"FINANCE")).toBe(true);
+ expect(smsNotificationAllowed("FINANCE","ORDINARY_FINANCE:44",71,"UNRECOGNIZED")).toBe(false);
+ expect(smsEventAllowed("FINANCIAL_WEEKLY")).toBe(true);expect(smsEventAllowed("FINANCE")).toBe(true);
 });
 it("cancels employee reminders after payment, deactivation or an independent Owner lock",async()=>{
  let locked=false,employed=true;

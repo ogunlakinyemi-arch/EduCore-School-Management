@@ -451,7 +451,7 @@ export async function queueCommunicationNotification(
     const consent = await client.query<{enabled:boolean}>(`SELECT enabled FROM communication_preferences
       WHERE user_id=$1 AND category=$2 AND channel='SMS' AND (school_id=$3 OR school_id IS NULL)
       ORDER BY CASE WHEN school_id=$3 THEN 0 ELSE 1 END LIMIT 1`,[input.recipientUserId,input.category,input.schoolId]);
-    if (!smsNotificationAllowed(input.category,input.eventKey,input.subjectStudentId) || consent.rows[0]?.enabled !== true)
+    if (!smsNotificationAllowed(input.category,input.eventKey,input.subjectStudentId,mappedEvent) || consent.rows[0]?.enabled !== true)
       enabledChannels = enabledChannels.filter(channel=>channel!=="SMS");
   }
   if (!mandatoryCategories.has(input.category)) {
@@ -1087,9 +1087,9 @@ export async function dispatchCommunicationDeliveries(
       const consent = await pool.query<{enabled:boolean}>(`SELECT enabled FROM communication_preferences
         WHERE user_id=$1 AND category=$2 AND channel='SMS' AND (school_id=$3 OR school_id IS NULL)
         ORDER BY CASE WHEN school_id=$3 THEN 0 ELSE 1 END LIMIT 1`,[record.recipientUserId,record.category,record.schoolId]);
-      if (!smsNotificationAllowed(record.category,record.eventKey,record.subjectStudentId) || consent.rows[0]?.enabled !== true) {
+      if (!smsNotificationAllowed(record.category,record.eventKey,record.subjectStudentId,dispatchEvent) || consent.rows[0]?.enabled !== true) {
         await pool.query(`UPDATE communication_deliveries SET status='CANCELLED',error_code='SMS_SCOPE_OR_CONSENT_REQUIRED',
-          last_error='SMS requires an approved event and explicit recipient consent',
+          last_error='SMS requires an Owner-selected event and explicit recipient consent',
           updated_at=$2 WHERE id=$1 AND status='PROCESSING'`,[delivery.id,normalizedDate(now())]);
         summary.skipped++;continue;
       }

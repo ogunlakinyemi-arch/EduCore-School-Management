@@ -78,7 +78,7 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
     const body=await response.json() as {policy:unknown;availability:Record<string,boolean>;
       readiness:Record<string,{deliveryReady:boolean;deliveryHold:string}>};
     expect(body.policy).toEqual(defaultNotificationPolicy());
-    for(const channel of ["EMAIL","PUSH","TELEGRAM"]){
+    for(const channel of ["SMS","EMAIL","PUSH","TELEGRAM"]){
       expect(body.availability[channel]).toBe(false);
       expect(body.readiness[channel].deliveryReady).toBe(false);
       expect(body.readiness[channel].deliveryHold).toContain("EDUCORE_NOTIFICATION_LIVE_FROM is not set");
@@ -113,6 +113,19 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
     expect(h.writes).toHaveLength(1);
     expect(h.writes[0].sql).toContain("GLOBAL_CHANNEL_POLICY_UPDATED");
     expect(h.writes.some(write=>/communication_deliveries|outbox|messages/i.test(write.sql))).toBe(false);
+  });
+  it("Owner can save SMS and Email selections while their providers are unavailable",async()=>{
+    h.role="PLATFORM_OWNER";
+    vi.stubEnv("NODE_ENV","test");
+    vi.stubEnv("COMMUNICATION_EMAIL_PROVIDER","mock");
+    vi.stubEnv("COMMUNICATION_SMS_PROVIDER","mock");
+    const p=defaultNotificationPolicy();
+    p.events.ATTENDANCE_ENTRY!.defaults.push("SMS","EMAIL");
+    const r=await put("/communication/channel-policy",p);
+    expect(r.status).toBe(200);
+    expect((await r.json() as {policy:typeof p}).policy.events.ATTENDANCE_ENTRY!.defaults)
+      .toEqual(["IN_APP","PUSH","TELEGRAM","SMS","EMAIL"]);
+    expect(h.writes).toHaveLength(1);
   });
   it("rejects setting unavailable Telegram as a default",async()=>{
     h.role="PLATFORM_OWNER";

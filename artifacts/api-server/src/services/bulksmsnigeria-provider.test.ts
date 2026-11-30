@@ -14,7 +14,9 @@ describe("BulkSMSNigeria scoped SMS, no external network",()=>{
     expect(()=>createSmsProvider({...env,BULKSMSNIGERIA_API_TOKEN:""})).toThrow();
     expect(bulkSmsConfigurationReady({...env,BULKSMSNIGERIA_SENDER_ID:"too-long-sender"})).toBe(false);
   });
-  it.each(["EMERGENCY","ATTENDANCE_ABSENCE"])("accepts only the v2 contract for %s without claiming delivery",async event=>{
+  it.each(["EMERGENCY","ATTENDANCE_ABSENCE","ATTENDANCE_ENTRY","ATTENDANCE_EXIT","SYSTEM","ACCOUNT","FINANCE",
+    "PARTNER","PAYMENT","ACADEMIC","SECURITY","ASSIGNMENT","ATTENDANCE","ANNOUNCEMENT","NFC_REMINDER","SUBSCRIPTION"])(
+    "accepts the v2 contract for Owner-selected %s without claiming delivery",async event=>{
     const transport=vi.fn(async()=>new Response(JSON.stringify({status:"success",code:"BSNG-0000",data:{message_id:"fixture-123"}})));
     const provider=createSmsProvider(env,{fetch:transport as any});
     const result=await provider.send({to:"08012345678",body:"Fictional alert",event});
@@ -26,19 +28,20 @@ describe("BulkSMSNigeria scoped SMS, no external network",()=>{
     expect(options.headers).toMatchObject({Authorization:"Bearer synthetic-token"});
     expect(JSON.parse(options.body as string)).toEqual({from:"FixtureSMS",to:"2348012345678",body:"Fictional alert",gateway:"direct-refund"});
   });
-  it.each(["ATTENDANCE_ENTRY","ATTENDANCE_EXIT","LATE_ENTRY","FINANCE","PAYMENT","ANNOUNCEMENT","SYSTEM","SECURITY","MARKETING",""])(
-    "blocks direct adapter sends for %s",async event=>{
+  it.each(["LATE_ENTRY","MARKETING","BRO_FIELD_FOLLOWUP",""])(
+    "blocks unrecognized or separately-scoped direct adapter sends for %s",async event=>{
       const transport=vi.fn();
       expect((await createSmsProvider(env,{fetch:transport}).send({to:"08012345678",body:"Do not send",event})).accepted).toBe(false);
       expect(transport).not.toHaveBeenCalled();
       expect(allowedNotificationChannels(defaultNotificationPolicy(),event,1)).not.toContain("SMS");
     });
-  it("requires a genuine student absence or explicit emergency marker, not discrepancy/late/general attendance",()=>{
-    expect(smsNotificationAllowed("ATTENDANCE","attendance:1:ABSENT",7)).toBe(true);
-    expect(smsNotificationAllowed("ATTENDANCE","attendance:1:ABSENT",null)).toBe(false);
-    expect(smsNotificationAllowed("ATTENDANCE","attendance:1:DISCREPANCY",7)).toBe(false);
-    expect(smsNotificationAllowed("SECURITY","COMMUNICATION_CAMPAIGN:1:EMERGENCY",null)).toBe(true);
-    expect(smsNotificationAllowed("ANNOUNCEMENT","ordinary:1",7)).toBe(false);
+  it("keeps scheduled guardian reminders bound to their student and ordinary events bound to Owner selection",()=>{
+    expect(smsNotificationAllowed("ATTENDANCE","attendance:1:ABSENT",7,"ATTENDANCE_ABSENCE")).toBe(true);
+    expect(smsNotificationAllowed("ATTENDANCE","attendance:1:ABSENT",null,"ATTENDANCE_ABSENCE")).toBe(false);
+    expect(smsNotificationAllowed("ATTENDANCE","attendance:1:DISCREPANCY",7,"ATTENDANCE_ABSENCE")).toBe(true);
+    expect(smsNotificationAllowed("SECURITY","COMMUNICATION_CAMPAIGN:1:EMERGENCY",null,"EMERGENCY")).toBe(true);
+    expect(smsNotificationAllowed("ANNOUNCEMENT","ordinary:1",7,"ANNOUNCEMENT")).toBe(true);
+    expect(smsNotificationAllowed("ANNOUNCEMENT","ordinary:1",7,"UNRECOGNIZED")).toBe(false);
   });
   it.each(["EDUCORE_DEVELOPMENT_WORKERS_PAUSED","EDUCORE_DEVELOPMENT_PAYMENT_TEST_NOTIFICATIONS_DISABLED"])(
     "preserves %s even for direct real-provider calls",async key=>{

@@ -5,11 +5,9 @@ import { developmentPaymentNotificationsSuppressed } from "../lib/development-pa
 import {getTelegramHealth} from "./telegram-provider";
 import { notificationLaunchBoundary } from "./notification-launch-boundary";
 import {bulkSmsConfigurationReady} from "./bulksmsnigeria-provider";
-import {smsEventAllowed} from "./sms-event-policy";
+import {policyEvents,smsEventAllowed} from "./sms-event-policy";
 import {financialReminderChannels} from "./financial-reminder-policy";
-const financialEvent=(event:string)=>event==="FINANCE"||event==="NFC_REMINDER";
-export const policyEvents = ["ATTENDANCE_ENTRY","ATTENDANCE_EXIT","ATTENDANCE_ABSENCE","NFC_REMINDER","SUBSCRIPTION",
-  "EMERGENCY","ATTENDANCE","ACADEMIC","ASSIGNMENT","FINANCE","PAYMENT","ANNOUNCEMENT","ACCOUNT","SYSTEM","PARTNER","SECURITY"] as const;
+export {policyEvents};
 export const policyChannels = ["IN_APP","PUSH","SMS","EMAIL","TELEGRAM"] as const;
 export type PolicyChannel = typeof policyChannels[number];
 /** Preferences, not transport activation: saved permissions and consent still veto delivery. */
@@ -25,7 +23,7 @@ export type NotificationChannelPolicy = z.infer<typeof notificationPolicySchema>
 type Db = {query:(sql:string,values?:unknown[])=>Promise<{rows:any[]}>};
 export function defaultNotificationPolicy():NotificationChannelPolicy {
   return {events:Object.fromEntries(policyEvents.map(event=>[event,{
-    allowed:["IN_APP","EMAIL","PUSH","TELEGRAM",...(smsEventAllowed(event)||financialEvent(event)?["SMS"]:[])],
+    allowed:["IN_APP","EMAIL","PUSH","TELEGRAM",...(smsEventAllowed(event)?["SMS"]:[])],
     defaults:[...defaultOnNotificationChannels],
   }])),schools:{}} as NotificationChannelPolicy;
 }
@@ -41,13 +39,14 @@ export async function loadNotificationPolicy(db:Db):Promise<NotificationChannelP
 }
 export function globallyAllowedChannels(policy:NotificationChannelPolicy):Set<PolicyChannel>{
   return new Set(Object.entries(policy.events).flatMap(([event,rule])=>
-    (rule?.allowed??[]).filter(channel=>channel!=="SMS"||smsEventAllowed(event)||financialEvent(event))));
+    (rule?.allowed??[]).filter(channel=>channel!=="SMS"||smsEventAllowed(event))));
 }
 export type PolicyValidationIssue = "UNAVAILABLE_DEFAULT" | "OVERRIDE_NOT_GLOBALLY_ALLOWED";
 /**
  * The only savable policy states: a channel may be Allowed while its delivery is
- * unavailable (permission never activates delivery), but it may not newly become
- * a Default; a school override may only opt into globally allowed channels.
+ * unavailable (permission never activates delivery). Email/SMS preferences may
+ * still be saved while unavailable; actual delivery remains gated by readiness.
+ * A school override may only opt into globally allowed channels.
  * Entries already saved in the current policy are retained (and removable) so a
  * changed environment never blocks saving unrelated edits.
  */
@@ -55,7 +54,8 @@ export function policyValidationIssue(next:NotificationChannelPolicy,current:Not
   availability:Record<PolicyChannel,boolean>):PolicyValidationIssue|null{
   for(const [event,rule] of Object.entries(next.events)){
     const previous=current.events[event as keyof typeof current.events]?.defaults??[];
-    if(rule?.defaults.some(c=>!availability[c]&&!previous.includes(c)))return "UNAVAILABLE_DEFAULT";
+     if(rule?.defaults.some(c=>!availability[c]&&!previous.includes(c)&&c!=="EMAIL"&&c!=="SMS"))
+       return "UNAVAILABLE_DEFAULT";
   }
   const global=globallyAllowedChannels(next);
   for(const [id,override] of Object.entries(next.schools)){
@@ -80,7 +80,6 @@ export function allowedNotificationChannels(policy:NotificationChannelPolicy,eve
   if(!configured)return [];
   const school=schoolId===null?undefined:policy.schools[String(schoolId)];
   if(school?.enabled===false)return [];
-  // Preserve saved policy, but never allow SMS outside the approved two events.
   return configured.allowed.filter(c=>(c!=="SMS"||smsEventAllowed(event))&&(!school||school.allowed.includes(c)));
 }
 /** Email/SMS inherit saved selections. Standard channels are always selected,
@@ -176,7 +175,7 @@ export function notificationChannelReadiness(env: NodeJS.ProcessEnv = process.en
   const details:Record<PolicyChannel,string>={
     IN_APP:"In-App is available under existing user and school permissions.",
     SMS:bulkSmsConfigurationReady(env)
-      ?"BulkSMSNigeria is configured for emergency, student absence and fixed Monday/Friday financial reminders. Explicit recipient opt-in and delivery safety controls still apply; sending and receipt are not verified."
+      ?"BulkSMSNigeria is configured for Owner-selected event categories. Explicit event selection, recipient opt-in and delivery safety controls still apply; sending and receipt are not verified."
       :"SMS requires COMMUNICATION_SMS_PROVIDER=bulksmsnigeria, BULKSMSNIGERIA_API_TOKEN and BULKSMSNIGERIA_SENDER_ID.",
     EMAIL:emailSetupDetail(env),
     PUSH:pushMissing.length
@@ -192,7 +191,7 @@ export function notificationChannelReadiness(env: NodeJS.ProcessEnv = process.en
     configurationReady:configured[channel],
     deliveryReady:delivery[channel],
     configurationDetail:details[channel],
-    deliveryHold:channel!=="IN_APP"&&channel!=="SMS"
+    deliveryHold:channel!=="IN_APP"
       ?developmentPaymentNotificationsSuppressed(env)
         ?"External delivery is held by the Development notification safety lock. Configuration checks do not authorize sending."
         :!launch.allowed?held:null

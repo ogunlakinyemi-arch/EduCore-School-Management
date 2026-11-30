@@ -42,16 +42,43 @@ export function NoticeBar({ notice, onClose }: { notice: Notice; onClose: () => 
 
 type OwnerView = 'commissions' | 'decisions' | 'payouts';
 type PanelProps = { mode: Mode; schoolId?: number | null; ownerSelectedSchool?: boolean; ownerView?: OwnerView };
+function storedFinanceScope(key:string):{schoolId?:number;termScope:{schoolId:number;termId:number}|null}{
+  if(typeof window==='undefined')return {termScope:null};
+  try{
+    const parsed=JSON.parse(window.sessionStorage.getItem(key)??'null') as {schoolId?:unknown;termScope?:{schoolId?:unknown;termId?:unknown}|null}|null;
+    const schoolId=Number(parsed?.schoolId);
+    const rawTerm=parsed?.termScope;
+    const termSchool=Number(rawTerm?.schoolId),termId=Number(rawTerm?.termId);
+    return {
+      ...(Number.isSafeInteger(schoolId)&&schoolId>0?{schoolId}:{}),
+      termScope:Number.isSafeInteger(termSchool)&&termSchool>0&&Number.isSafeInteger(termId)&&termId>0
+        ?{schoolId:termSchool,termId}:null,
+    };
+  }catch{return {termScope:null};}
+}
+function saveFinanceScope(key:string,schoolId:number|undefined,termScope:{schoolId:number;termId:number}|null){
+  if(typeof window==='undefined')return;
+  try{window.sessionStorage.setItem(key,JSON.stringify({schoolId:schoolId??null,termScope}));}catch{/* private browsing storage may be unavailable */}
+}
 export function ConnectedFinancePanel(props:PanelProps) {
   const {user}=useUser();
   return <FinancePanel key={`${user?.id??'anonymous'}:${props.mode}:${props.schoolId??'all'}:${props.ownerView??'all'}`} {...props}/>;
 }
 function FinancePanel({ mode, schoolId: fixedSchoolId, ownerSelectedSchool, ownerView }: PanelProps) {
-  const [schoolId, setSchoolId] = useState<number | undefined>(fixedSchoolId ?? undefined);
-  const [termScope, setTermScope] = useState<{schoolId:number;termId:number}|null>(null);
+  const {user}=useUser();
+  const scopeKey=`educore:current-finance-scope:${user?.id??'anonymous'}:${mode}:${ownerView??'all'}`;
+  const [initialScope]=useState(()=>storedFinanceScope(scopeKey));
+  const [schoolId, setSchoolIdState] = useState<number | undefined>(fixedSchoolId ?? initialScope.schoolId);
+  const [termScope, setTermScopeState] = useState<{schoolId:number;termId:number}|null>(initialScope.termScope);
   const effectiveSchool = fixedSchoolId ?? schoolId;
   const termId=termScope?.schoolId===effectiveSchool?termScope?.termId:undefined;
-  const setTermId=(id:number|undefined)=>setTermScope(effectiveSchool&&id?{schoolId:effectiveSchool,termId:id}:null);
+  const setSchoolId=(id:number|undefined)=>{
+    setSchoolIdState(id);setTermScopeState(null);saveFinanceScope(scopeKey,id,null);
+  };
+  const setTermId=(id:number|undefined)=>{
+    const next=effectiveSchool&&id?{schoolId:effectiveSchool,termId:id}:null;
+    setTermScopeState(next);saveFinanceScope(scopeKey,schoolId,next);
+  };
   const schoolScopeMissing = mode === 'school' && !fixedSchoolId;
   const query = useCurrentFinance({ schoolId: mode === 'bro' ? undefined : effectiveSchool, termId,view:mode==='school'?'SCHOOL':mode==='bro'?'BRO':'OWNER' }, !schoolScopeMissing);
   const fin = useFinanceAction();
@@ -67,9 +94,9 @@ function FinancePanel({ mode, schoolId: fixedSchoolId, ownerSelectedSchool, owne
   const scopedTerms = catalog.terms.filter(t => t.schoolId === effectiveSchool);
   const scopeControls=mode!=='bro'&&<div className="grid gap-3 border-t border-[hsl(var(--border))] px-5 py-4 md:grid-cols-2 md:px-6">
     {!fixedSchoolId&&<Field label="School scope"><select value={effectiveSchool??''} onChange={e=>{
-      setSchoolId(e.target.value?Number(e.target.value):undefined);setTermScope(null);
+      setSchoolId(e.target.value?Number(e.target.value):undefined);
     }} data-testid="select-finance-school">
-      <option value="">{mode==='owner'?'All schools · overview only':'Select a school'}</option>
+      <option value="">{mode==='owner'?'All schools · network overview':'Select a school'}</option>
       {effectiveSchool&&!catalog.schools.some(s=>s.id===effectiveSchool)&&<option value={effectiveSchool}>Selected school #{effectiveSchool}</option>}
       {catalog.schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
     </select></Field>}
@@ -78,9 +105,10 @@ function FinancePanel({ mode, schoolId: fixedSchoolId, ownerSelectedSchool, owne
     }} data-testid="select-finance-term">
       <option value="">{effectiveSchool?'All terms':'Choose a school first'}</option>
       {scopedTerms.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+      {termId&&!scopedTerms.some(t=>t.id===termId)&&<option value={termId}>Selected term #{termId}</option>}
     </select></Field>}
     <p className={`text-xs ${muted}`}>{effectiveSchool?'Selected school and term only.':'Choose one school, then its academic term.'}</p>
-    <Button variant="outline" onClick={()=>{if(!fixedSchoolId)setSchoolId(undefined);setTermScope(null);}}
+    <Button variant="outline" onClick={()=>{if(!fixedSchoolId)setSchoolId(undefined);else setTermId(undefined);}}
       testId="button-reset-finance-scope">Reset school / term scope</Button>
   </div>;
 

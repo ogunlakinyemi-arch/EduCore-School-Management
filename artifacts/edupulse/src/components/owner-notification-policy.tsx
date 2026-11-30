@@ -7,7 +7,6 @@ import {
 import { Button, ErrorState } from './shared';
 
 const channels = ['EMAIL', 'SMS'] as const;
-const smsEvents = new Set(['EMERGENCY', 'ATTENDANCE_ABSENCE', 'FINANCE', 'NFC_REMINDER']);
 
 export function OwnerNotificationPolicyControl() {
   const qc = useQueryClient();
@@ -53,16 +52,35 @@ export function OwnerNotificationPolicyControl() {
           <th scope="row" className="py-3 text-left font-medium capitalize">{event.toLowerCase().replaceAll('_', ' ')}</th>
           {channels.map(channel => {
             const checked = rule.defaults.includes(channel);
-            const supported = channel !== 'SMS' || smsEvents.has(event);
-            const ready = query.data?.availability[channel] === true;
             return <td key={channel} className="px-3"><input type="checkbox"
               aria-label={`${event} ${channel}`} data-testid={`notification-channel-${event.toLowerCase()}-${channel.toLowerCase()}`}
-              checked={checked} disabled={save.isPending || !supported || (!ready && !checked)}
+              checked={checked} disabled={save.isPending}
               onChange={e => change(event, channel, e.target.checked)} /></td>;
           })}
         </tr>)}</tbody>
       </table></div>
-      <p className="text-xs text-[hsl(var(--muted-foreground))]">Unavailable channels cannot be newly selected. SMS remains limited to approved events and opted-in recipients.</p>
+      <div className="rounded-xl border border-[hsl(var(--border))] p-3" aria-label="Channel readiness">
+        <h3 className="text-sm font-semibold">Provider and delivery readiness</h3>
+        <div className="mt-2 grid gap-3 md:grid-cols-2">
+          {channels.map(channel => {
+            const status = query.data?.readiness?.[channel];
+            const available = query.data?.availability[channel] === true;
+            return <div key={channel} className="min-w-0 rounded-lg bg-[hsl(var(--muted)/.25)] p-3"
+              data-testid={`notification-readiness-${channel.toLowerCase()}`}>
+              <p className="text-xs font-bold">{channel === 'EMAIL' ? 'Email' : 'SMS'} · {
+                status?.configurationReady ? 'configured' : 'configuration not ready'
+              }</p>
+              <p className="mt-1 break-words text-xs text-[hsl(var(--muted-foreground))]">
+                {status?.configurationDetail ?? 'Readiness details are unavailable; refresh to check current setup.'}
+              </p>
+              {!available && <p className="mt-1 break-words text-xs text-[hsl(var(--muted-foreground))]">
+                Delivery is currently unavailable. {status?.deliveryHold
+                  ?? (!status ? 'Refresh to load the current provider and permission blocker.' : status.configurationDetail)}
+              </p>}
+            </div>;
+          })}
+        </div>
+      </div>
       <label className="block text-sm">Reason for change
         <input className="mt-1 w-full rounded-lg border bg-transparent p-2" data-testid="input-notification-policy-reason"
           maxLength={500} value={reason} onChange={e => setReason(e.target.value)} disabled={save.isPending} />

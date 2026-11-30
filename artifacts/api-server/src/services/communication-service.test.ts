@@ -55,6 +55,47 @@ describe("scoped SMS activation consent and isolation",()=>{
       subjectStudentId:321,channels:["IN_APP","SMS"]}));
     expect(calls.some(c=>c.sql.includes("INSERT INTO communication_deliveries")&&c.values?.[1]==="SMS")).toBe(consent===true);
   });
+  it.each([
+    ["SYSTEM","SYSTEM","system:1",null],
+    ["ACCOUNT","ACCOUNT","account:1",null],
+    ["FINANCE","FINANCE","finance:1",null],
+    ["PARTNER","PARTNER","partner:1",null],
+    ["PAYMENT","PAYMENT","payment:1",null],
+    ["ACADEMIC","ACADEMIC","academic:1",null],
+    ["SECURITY","SECURITY","security:1",null],
+    ["EMERGENCY","SECURITY","campaign:1:EMERGENCY",null],
+    ["ASSIGNMENT","ASSIGNMENT","assignment:1",null],
+    ["ATTENDANCE","ATTENDANCE","attendance:1",null],
+    ["NFC_REMINDER","SUBSCRIPTION","NFC_CARD_REMINDER:1",321],
+    ["SUBSCRIPTION","SUBSCRIPTION","subscription:1",null],
+    ["ATTENDANCE_ABSENCE","ATTENDANCE","attendance:1:ABSENT",321],
+    ["ATTENDANCE_EXIT","SECURITY","PARENT_EVENT:SECURITY_EXIT:1",null],
+    ["ATTENDANCE_ENTRY","SECURITY","PARENT_EVENT:SECURITY_ENTRY:1",null],
+    ["ANNOUNCEMENT","ANNOUNCEMENT","announcement:1",null],
+  ] as const)("queues an opted-in Owner-selected SMS for %s",async(event,category,eventKey,studentId)=>{
+    const policy=defaultNotificationPolicy();
+    policy.events[event]!.defaults.push("SMS");
+    const {client,calls}=queueClient({policy,preferences:[{channel:"SMS",enabled:true}]});
+    await queueCommunicationNotification(client,notificationInput({
+      category:category as any,eventKey,subjectStudentId:studentId,channels:["SMS"],
+    }));
+    expect(calls.some(c=>c.sql.includes("INSERT INTO communication_deliveries")&&c.values?.[1]==="SMS")).toBe(true);
+  });
+  it("keeps SMS blocked by school permission or recipient opt-out",async()=>{
+    const policy=defaultNotificationPolicy();policy.events.ATTENDANCE_ENTRY!.defaults.push("SMS");
+    policy.schools["9"]={enabled:true,allowed:["IN_APP","EMAIL"]};
+    const schoolBlocked=queueClient({policy,preferences:[{channel:"SMS",enabled:true}]});
+    await queueCommunicationNotification(schoolBlocked.client,notificationInput({
+      category:"SECURITY",eventKey:"PARENT_EVENT:SECURITY_ENTRY:1",channels:["SMS"],
+    }));
+    expect(queuedChannels(schoolBlocked.calls)).not.toContain("SMS");
+    delete policy.schools["9"];
+    const optedOut=queueClient({policy,preferences:[{channel:"SMS",enabled:false}]});
+    await queueCommunicationNotification(optedOut.client,notificationInput({
+      category:"SECURITY",eventKey:"PARENT_EVENT:SECURITY_ENTRY:1",channels:["SMS"],
+    }));
+    expect(queuedChannels(optedOut.calls)).not.toContain("SMS");
+  });
   it.each([{recipient:false},{subjectAuthorized:false}])("keeps foreign school/student recipients blocked %j",async denied=>{
     const {client,calls}=queueClient({...denied,policy:smsPolicy(),preferences:[{channel:"SMS",enabled:true}]});
     expect(await queueCommunicationNotification(client,notificationInput({category:"ATTENDANCE",eventKey:"attendance:1:ABSENT",
@@ -75,6 +116,24 @@ describe("scoped SMS activation consent and isolation",()=>{
       email:{provider:"fixture",channel:"email",send:vi.fn()},
     }});
     expect(send).toHaveBeenCalledTimes(consent===true?1:0);
+  });
+  it("sends Attendance Entry SMS only after the Owner selection and recipient consent",async()=>{
+    vi.stubEnv("NODE_ENV","test");vi.stubEnv("REPLIT_DEPLOYMENT","");
+    vi.stubEnv("COMMUNICATION_SMS_PROVIDER","bulksmsnigeria");
+    vi.stubEnv("BULKSMSNIGERIA_API_TOKEN","synthetic-token");vi.stubEnv("BULKSMSNIGERIA_SENDER_ID","FixtureSMS");
+    const record={id:42,channel:"SMS",notificationId:33,recipientUserId:17,schoolId:9,
+      subjectStudentId:null,category:"SECURITY",eventKey:"PARENT_EVENT:SECURITY_ENTRY:1",subject:"Fictional",body:"Fictional",
+      phone:"+2348012345678",email:null,schoolAuthorized:true,userStatus:"ACTIVE"};
+    const {pool}=dispatchPool({record,policy:smsPolicy("ATTENDANCE_ENTRY"),preferenceEnabled:true});
+    const send=vi.fn(async(input:any)=>({provider:"fixture",channel:"sms" as const,status:"SIMULATED" as const,
+      accepted:false,delivered:false,input}));
+    const result=await dispatchCommunicationDeliveries(pool,1,{channels:["SMS"],providers:{
+      sms:{provider:"fixture",channel:"sms",send},
+      email:{provider:"fixture",channel:"email",send:vi.fn()},
+    }});
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0][0]).toMatchObject({event:"ATTENDANCE_ENTRY",to:"+2348012345678"});
+    expect(result.simulated).toBe(1);
   });
 });
 
