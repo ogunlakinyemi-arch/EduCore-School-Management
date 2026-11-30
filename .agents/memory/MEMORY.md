@@ -67,7 +67,7 @@
 - [NFC device-first policy](nfc-device-first-policy.md) — require linked readers for new Student assignments/activation; inherit school access and preserve legacy records.
 - [Automatic student NFC finance](automatic-student-nfc-finance.md) — preserve legacy paid school NFC charges for Owner review without rebilling or inventing platform verification.
 - [Partner NFC activation](partner-nfc-activation-policy.md) — Owner-approved referred-school operations only; no device control, financial authority or per-reader card setup.
-- [Asynchronous denial audits](asynchronous-denial-audit-evidence.md) — drain delayed audit writes before fixture resets; bind evidence to the actual request.
+- [Asynchronous fixture isolation](asynchronous-denial-audit-evidence.md) — drain delayed audit writes and concurrent workers before resets; bind evidence to the actual request.
 - [Wouter path wildcards](wouter-path-wildcards.md) — appended stars are not subtree matchers; test exact roots, slash-star descendants and neighboring portals.
 - [Schema export ordering](schema-export-dependency-ordering.md) — distinguish missing keys from premature FK emission; preserve index ownership and report raw versus reordered validation separately.
 - [Offline schema review](offline-schema-review-boundary.md) — review tooling excludes app credentials; filtered package commands change cwd; audit exports do not prove target upgrades.

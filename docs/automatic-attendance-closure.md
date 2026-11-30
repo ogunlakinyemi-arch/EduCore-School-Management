@@ -1,5 +1,223 @@
 # Automatic school-local 10:00 attendance closure
 
+## Final verification follow-up — 2026-11-30
+
+This section records the final follow-up results. The earlier 299 backend and 34
+frontend tests were **not rerun**. After explicit user approval, a fresh isolated
+PostgreSQL fixture was created, used for **19 new focused checks**, then stopped
+and removed.
+
+| Area | Status | Evidence / limitation |
+| --- | --- | --- |
+| Actual terminal signing | **NOT VERIFIED** | No firmware source, signed physical-device capture or vendor signing acceptance evidence has been established. Application HMAC code is not hardware evidence. |
+| Real PostgreSQL concurrency | **PASS — isolated fixture scope** | 19 new focused checks passed using PostgreSQL 16.10, real queries/transactions and concurrent connections. At least two workers were directly observed waiting on PostgreSQL advisory locks. This is not serving-target schema certification. |
+| Offline reconciliation | **PASS for application helpers on real PostgreSQL; actual vendor hardware NOT VERIFIED** | Signed pre-cutoff evidence reconciled immutable absence, including a concurrent closure/sync race. Unsigned, invalid/tampered and post-cutoff evidence was rejected by the tested helper path. The vendor contract gap remains. |
+| Timezone/cutoff | **PASS — tested cases** | Africa/Lagos and America/New_York closed independently at their own logical 10:00. Persisted 09:59:59 and exactly 10:00 entries survived a 10:00:15 evaluation. Holidays, leave, non-working weekdays, approved closures and inactive terms were respected. |
+| Notification concurrency/retry | **PASS — real database with safe mocks** | Parent SMS/email/in-app and School Admin email/in-app intent/claim behavior passed; concurrent dispatch and retry caused no duplicate accepted mock sends. Ambiguous outcomes stayed held. Push/Telegram were disabled in this focused fixture, not physically tested. |
+| Publication approval | **Not safe to approve as a verified attendance-closure release yet** | Actual terminal signing and the vendor adapter contract remain blockers. No publication, activation, credentials change or worker resumption is authorised by this report. |
+
+### Actual PostgreSQL evidence
+
+The user explicitly approved creating a disposable local test database. The
+suite initializes a fresh private cluster and verifies all of the following
+before creating any fixture table:
+
+- Database `postgres`, explicitly initialized role `attendance_fixture`.
+- Private `/tmp/attendance-closure-approved.*` data and Unix-socket directories
+  match the freshly created cluster.
+- `inet_server_addr()` is NULL; the server listens on **no TCP interface**.
+- The postmaster started during this run, not an existing server.
+- Pool host, port, role and database are explicit; no application database URL,
+  Production credentials or fallback pool is used.
+
+The test runs in a clean child environment. Application database calls are
+forwarded **unchanged** to that verified real pool; query responses are not
+mocked. The fixture contains real attendance subject/dedupe constraints,
+correction foreign keys and per-recipient/per-channel notification uniqueness.
+It is a purpose-built schema subset, **not** a full migration-chain or
+Production procedural-constraint rehearsal.
+
+All **19 checks passed, zero failures, zero skipped tests**, with no unhandled
+test error in the final run:
+
+1. Eight concurrent closure workers; at least two independently observed waiting
+   on an actual PostgreSQL advisory lock; one school/day closure, one missing
+   student absence, one teacher absence and unchanged valid entry.
+2. Six concurrent direct student absence creations: one record/recipient intent.
+3. Six concurrent direct teacher absence creations: one record/recipient intent.
+4. Repeated closure and concurrent recipient enqueue: no duplicate notifications
+   or channel intents.
+5. Six concurrent dispatchers: each eligible delivery claimed once.
+6. Known retryable mock-provider failure: stable provider idempotency key, one
+   accepted mock outcome per delivery, no duplicate notification rows.
+7. Ambiguous provider result and a stale processing worker: manual-reconciliation
+   hold, not an automatic resend.
+8. Actual `pg_terminate_backend` during an uncommitted closure: PostgreSQL rolled
+   the work back; a restarted worker completed without duplicates.
+9. A 503-student roster with committed first page, later-page failure/rollback
+   and retry: all missing students plus the teacher processed exactly once.
+10. Concurrent schools in Africa/Lagos and America/New_York: each uses its own
+    cutoff, with no cross-school recipient or attendance effects.
+11. Entries at 09:59:59 and exactly 10:00:00 preserved when assessment runs at
+    10:00:15.
+12. School holiday exclusion.
+13. Approved student leave and teacher non-working/leave exception.
+14. Non-operating weekday exclusion.
+15. Approved school-closure exclusion.
+16. Outside-active-term exclusion.
+17. Signed pre-cutoff offline evidence accepted by the security/reconciliation
+    helpers on real PostgreSQL; original ABSENT unchanged, effective status
+    PRESENT, one reconciliation audit, unsent retries cancelled.
+18. Missing/invalid/tampered signature and post-cutoff self-service evidence:
+    absence not cleared.
+19. Signed pre-cutoff synchronization racing closure: final effective attendance
+    PRESENT, stable replay dedupe, immutable original history and one closure.
+
+These tests exercise the actual assessment, absence, summary, recipient selection,
+notification enqueue/claim/dispatch, cutoff-check and reconciliation services.
+They do **not** drive a physical terminal, certify vendor firmware, or establish
+full HTTP NFC/biometric ingestion and every payment/device gate under the new
+signature contract. The earlier broad regression suites were not repeated.
+
+Initial fixture iterations exposed an incorrect assumption about standard
+notification channel defaults and SMS provider-readiness gating. The fixture now
+uses explicit allowed channels and mocked transport availability. Concurrent
+fixture workers are drained before resets; deliberate backend termination is
+awaited before releasing its client. No application delivery policy, database
+query, security gate or provider credential was weakened to pass the tests.
+
+Only provider transports and their availability are synthetic. Successful
+provider outcomes are recorded by in-memory mock adapters using fictional
+`example.invalid` contacts, never sent. Parent consent and tenant/relationship
+checks, School Admin selection, SQL intents, unique constraints, claims, retries
+and ambiguity holds are real application behavior on the isolated database.
+Teachers are absence subjects; the approved absence policy alerts their School
+Admins, not the absent teacher directly. Push/Telegram were intentionally
+disabled in this fixture and must be reviewed if enabled for a pilot.
+
+Reproduction from the workspace root, only with explicit disposable-target
+approval:
+
+```sh
+env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 NODE_ENV=test \
+  ATTENDANCE_CLOSURE_ISOLATED_APPROVED=1 \
+  pnpm --filter @workspace/api-server exec vitest run \
+  src/services/attendance-closure.isolated.postgres.test.ts
+```
+
+The opt-in flag applies only to that test child process, not a workspace secret,
+running app setting or school activation. The suite stops its private server and
+removes its temporary cluster on completion.
+
+Retained final evidence:
+
+- `generated-artifacts/attendance-closure-verification/results.json`
+- `generated-artifacts/attendance-closure-verification/run.log`
+
+These generated outputs are ignored by Git and deployment. The JSON report
+records success with 19 passed, zero failed and zero pending tests. API package
+typecheck and `git diff --check` also passed after the focused work.
+
+### Terminal inspection findings
+
+Inspected the current vendor adapter and parser, generic student/biometric
+ingestion, employee NFC ingestion, signature helper and retained vendor guides:
+
+- `artifacts/api-server/src/routes/terminal-events.ts`
+- `artifacts/api-server/src/lib/terminal-contract.ts`
+- `artifacts/api-server/src/routes/attendance.ts`
+- `artifacts/api-server/src/routes/employee-nfc.ts`
+- `artifacts/api-server/src/services/attendance-cutoff-security.ts`
+- `docs/nfc-terminal-vendor-compatibility.md`
+- `docs/nfc-terminal-development-api-integration-guide.html`
+
+**Concrete vendor integration limitation:** `/v1/terminal/events` authenticates
+`Authorization: Bearer <device credential>` and passes that authenticated device
+to the shared attendance handler. However, the new offline-proof verifier reads
+`X-Device-Credential` from the original HTTP request. The adapter does not supply
+its authenticated Bearer credential to that verifier. Consequently, adding only
+`X-Attendance-Signature` to an otherwise normal vendor request is insufficient to
+verify a pre-cutoff event synchronized after closure.
+
+The vendor payload contains card UID and a raw terminal `event_id`, while the
+downstream canonical signature uses a resolved student/person ID, normalized
+attendance event type and the adapter-generated `vendor:<eventKey>` identity.
+There is no established firmware contract demonstrating how physical terminals
+produce exactly those server-derived values. The parser accepts only its
+existing documented payload fields; adding an arbitrary JSON `signature` field
+is not a supported solution.
+
+The current vendor adapter does preserve original event ID/timestamp and a
+payload fingerprint, serializes retries and rejects changed payloads under an
+existing event identity. Those mechanisms are not cryptographic proof that the
+terminal originally recorded a timestamp before 10:00.
+
+Generic student/biometric and employee NFC ingestion contain the HMAC-verification
+and cutoff checks. Signed pre-cutoff events can reach the reconciliation helper
+under that application contract; this is not proof that vendor firmware emits
+them. The vendor adapter handles student card scans, not a demonstrated physical
+teacher biometric protocol. Older guides describing “no HMAC” are historical,
+not evidence of current firmware capability.
+
+**Required before a physical pilot:** obtain the supported terminal model and
+firmware build, its immutable queue/event-ID and trustworthy clock behavior, and
+a real signed request capture using fictional/approved identities. Agree a
+versioned signed payload the terminal can actually construct, covering
+school/device identity, person/card binding, original event ID, original instant,
+method and event type. Firmware must retain the original payload/signature on
+retry; the server adapter must verify that agreed contract using its
+already-authenticated device credential without weakening existing authentication,
+eligibility or duplicate checks. Changes to that contract require focused
+verification before activation, not an assumption that existing hardware works.
+
+### Precise pilot activation sequence — not execution permission
+
+1. **Completed for this rehearsal:** user approved a fresh local fixture and its
+   independent identity/isolation checks passed. Never substitute the application
+   pool for a later rehearsal.
+2. **Passed in the isolated fixture:** real transaction/concurrency checks for same-school workers,
+   student/teacher dedupe, notification claims, crash/rollback, partial-page
+   recovery and cross-school isolation, with all provider sends mocked.
+3. Resolve the vendor signing contract gap and obtain physical firmware evidence
+   for signed offline pre-cutoff acceptance, tampering rejection, stable retries
+   and post-cutoff absence protection.
+4. **Passed in the isolated fixture:** timezone, calendar, leave and
+   exact-cutoff/race checks. Recheck only affected paths if the vendor signing
+   contract requires code changes; do not repeat unrelated broad suites.
+5. Review the evidence and obtain separate user publication approval. Do not
+   publish or redeploy merely because a test passes.
+6. After a separately approved release, select one pilot school and have its
+   authorised Admin review the saved timezone, complete calendar/term, operating
+   days, closures and student/teacher leave/non-working exceptions.
+7. Review parent links, School Admin recipients, channel selections, consent and
+   delivery holds. No real message is permitted until separately authorised.
+8. Obtain separate explicit approval to enable **only that named school**.
+   Obtain separate worker-resumption authorisation if needed; Development workers
+   remain paused until then. Confirm the existing scheduler is actually running
+   in the authorised environment.
+9. Observe the pilot's original closure audit, one decision per person/day,
+   signed reconciliation, audited corrections and delivery state. On a problem,
+   disable further automatic closure for the pilot without deleting history;
+   reconcile any in-flight provider outcome rather than blindly resending.
+
+### Files changed by this follow-up
+
+```
+artifacts/api-server/src/services/attendance-closure.isolated.postgres.test.ts   added
+artifacts/api-server/src/test/attendance-closure-fixture.sql                    added
+docs/automatic-attendance-closure.md                                           updated
+.agents/memory/asynchronous-denial-audit-evidence.md                            updated
+.agents/memory/MEMORY.md                                                       updated
+```
+
+No application runtime module, provider credential, Flutterwave code, workflow
+setting or database migration was changed. The database writes were fictional
+fixture data only, inside the approved private cluster.
+
+No school was enabled and no Production SQL, migration, real notification,
+Flutterwave change, secrets change, publication or redeployment was performed
+for this follow-up inspection.
+
 ## Delivery status
 
 Implemented as an extension of the existing school-entry/classroom/exit attendance
@@ -100,9 +318,11 @@ delivery tables, and the existing attendance dedupe index. New schedule fields
 live in the existing audited schedule snapshot; old snapshots default safely and
 older clients cannot silently clear the new configuration.
 
-No database migration, fixture-data write, Production SQL or cleanup was executed
-for verification. Actual serving-target schema compatibility and concurrent SQL
-execution remain to be verified before activation. Preserve retained schedule,
+The original implementation verification executed no fixture-data writes. The
+approved follow-up above used and removed a private disposable PostgreSQL
+fixture; it did not write the application or Production database. Real concurrent
+SQL passed within that fixture. Actual serving-target schema compatibility still
+requires approved release checks. Preserve retained schedule,
 closure and signed-reconciliation evidence during any future audit retention work.
 
 ## Remaining blockers and activation prerequisites
@@ -116,10 +336,10 @@ closure and signed-reconciliation evidence during any future audit retention wor
    `idempotencyKey` (8–128 characters) as `eventKey`. Reuse it unchanged on retry.
    Never weaken authentication or accept an arbitrary old timestamp to work
    around missing firmware support.
-2. **Real SQL/concurrency:** Mocked tests establish application decisions, not
-   PostgreSQL execution, simultaneous-worker ordering or signed-offline/correction
-   races. Rehearse against an independently verified disposable target before
-   enabling a real school; never point the rehearsal at Production.
+2. **Real SQL/concurrency — resolved within the approved fixture:** see the 19
+   passing real-PostgreSQL follow-up checks above. This does not certify the full
+   serving-target schema, physical terminal behavior or every correction/provider
+   race. Never point a fixture rehearsal at Production.
 3. **Worker operation:** The existing dispatch interval is 15 seconds. The
    logical cutoff is exactly 10:00, but execution can occur on a later tick or be
    delayed by load/downtime. This is not a hard real-time 10:00:00 guarantee.
