@@ -25,6 +25,7 @@ import {studentNfcCardLookupSql} from "../lib/nfc-device-first";
 import employeeNfcRouter from "./employee-nfc";
 import { assertSubscriptionAccess } from "../services/subscription-enforcement";
 import { readAttendanceSchedule, schoolClock, decideGateTransition, attendanceDayOpen } from "../services/attendance-schedule";
+import { schoolLocalTimeInstant } from "../services/attendance-schedule";
 import { terminalDirectionSql, type TerminalDirection } from "../lib/terminal-contract";
 import { createAttendanceScheduleRouter } from "./attendance-schedule";
 
@@ -167,6 +168,7 @@ type AttendanceNoticeInput = {
   subject: string;
   body: string;
   link?: string;
+  channels?: Array<"IN_APP" | "SMS" | "PUSH" | "EMAIL" | "TELEGRAM">;
 };
 
 /**
@@ -221,9 +223,41 @@ export async function queueStudentAttendanceCommunication(
       subject: input.subject,
       body: input.body,
       link: input.link ?? "/",
-      channels: recipient.recipientRole === "PARENT" ? ["IN_APP", "SMS", "PUSH", "EMAIL"] : ["IN_APP", "PUSH"],
+      channels: recipient.recipientRole === "PARENT"
+        ? input.channels ?? ["IN_APP", "SMS", "PUSH", "EMAIL"]
+        : ["IN_APP", "PUSH"],
     });
   }
+}
+
+export async function queueTeacherAttendanceCommunication(
+  client: CommunicationQueryClient,
+  input: AttendanceNoticeInput,
+): Promise<void> {
+  const admins = await client.query<{ userId: number | string }>(
+    `SELECT DISTINCT m.user_id AS "userId"
+       FROM school_memberships m JOIN app_users u ON u.id=m.user_id AND u.status='ACTIVE'
+      WHERE m.school_id=$1 AND m.role='SCHOOL_ADMIN' AND m.status='ACTIVE'
+      ORDER BY m.user_id`,
+    [input.schoolId],
+  );
+  for (const admin of admins.rows) {
+    const recipientUserId = Number(admin.userId);
+    if (!Number.isSafeInteger(recipientUserId) || recipientUserId < 1) continue;
+    await queueCommunicationNotification(client, {
+      recipientUserId, schoolId: input.schoolId, category: "ATTENDANCE",
+      eventKey: input.eventKey, subject: input.subject, body: input.body,
+      link: input.link ?? "/attendance", channels: input.channels ?? ["IN_APP", "SMS", "EMAIL", "PUSH", "TELEGRAM"],
+    });
+  }
+}
+
+export async function queueAttendanceCutoffCommunication(
+  client: CommunicationQueryClient,
+  input: AttendanceNoticeInput & { employeeId?: number },
+): Promise<void> {
+  if (input.employeeId != null) return queueTeacherAttendanceCommunication(client, input);
+  if (input.studentId != null) return queueStudentAttendanceCommunication(client, input);
 }
 
 export async function queueStudentAbsenceCommunication(

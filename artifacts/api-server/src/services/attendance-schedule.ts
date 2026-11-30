@@ -25,6 +25,9 @@ export const attendanceScheduleSchema = z.object({
   exemptions: z.array(z.object({
     studentId: z.number().int().positive(), from: day, to: day, reason: z.string().trim().min(3).max(300),
   }).strict().refine(v => v.from <= v.to, "Exemption end must follow start")).max(2000),
+  staffExemptions: z.array(z.object({
+    employeeId: z.number().int().positive(), from: day, to: day, reason: z.string().trim().min(3).max(300),
+  }).strict().refine(v => v.from <= v.to, "Staff exception end must follow start")).max(2000).default([]),
   rules: z.object({
     entryEnabled: z.boolean(), exitEnabled: z.boolean(), lateness: z.boolean(),
     absenceReview: z.boolean(), classroomAnomalies: z.boolean(), missingTagOut: z.boolean(),
@@ -55,6 +58,7 @@ export const defaultAttendanceSchedule: AttendanceSchedule = {
   weekdaysClosing: "14:00", fridayClosing: "13:00", missingTagOutStart: "14:00",
   missingTagOutEnd: "16:00", fridayMissingTagOut: "14:00", classroomDeadline: "08:15",
   duplicateSeconds: 30, offlineMaxHours: 72, closures: [], exemptions: [],
+  staffExemptions: [],
   rules: { entryEnabled: true, exitEnabled: true, lateness: true, absenceReview: true,
     classroomAnomalies: true, missingTagOut: true, offlineSync: true, notifications: true,
     allowEarlyExit: false, allowReentry: false, provisionalClassPresence: true },
@@ -89,9 +93,26 @@ export function schoolClock(instant: Date, timezone: string) {
   return { date, time: `${p.hour}:${p.minute}`,
     weekday: new Date(`${date}T12:00:00Z`).getUTCDay() || 7 };
 }
-export function attendanceDayOpen(s: AttendanceSchedule, date: string, weekday: number, studentId?: number) {
+/** Convert a school-local minute to its instant without assuming the server timezone. */
+export function schoolLocalTimeInstant(date: string, time: string, timezone: string): Date {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
+    throw new TypeError("Invalid school-local date or time");
+  const target = Date.parse(`${date}T${time}:00.000Z`);
+  if (!Number.isFinite(target)) throw new TypeError("Invalid school-local date or time");
+  let candidate = target;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const local = schoolClock(new Date(candidate), timezone);
+    const represented = Date.parse(`${local.date}T${local.time}:00.000Z`);
+    const delta = target - represented;
+    if (delta === 0) return new Date(candidate);
+    candidate += delta;
+  }
+  throw new RangeError("School-local time does not exist in the configured timezone");
+}
+export function attendanceDayOpen(s: AttendanceSchedule, date: string, weekday: number, studentId?: number, employeeId?: number) {
   return s.operatingDays.includes(weekday) && !s.closures.some(c => c.date === date)
-    && !s.exemptions.some(e => e.studentId === studentId && e.from <= date && e.to >= date);
+    && !s.exemptions.some(e => studentId != null && e.studentId === studentId && e.from <= date && e.to >= date)
+    && !s.staffExemptions.some(e => employeeId != null && e.employeeId === employeeId && e.from <= date && e.to >= date);
 }
 export function decideGateTransition(input: {
   mode: "ENTRY" | "EXIT" | "ENTRY_EXIT"; requested: string;

@@ -56,6 +56,12 @@ export function createAttendanceScheduleRouter(notify: AttendanceReviewNotice) {
           [exemption.studentId, id]);
         if (!student.rows[0]) throw new AuthError(400, "Exemption student is not in this school");
       }
+      for (const exemption of body.data.schedule.staffExemptions) {
+        const employee = await client.query(`SELECT id FROM employees WHERE id=$1 AND school_id=$2
+          AND employment_status='ACTIVE' AND upper(employee_type)='TEACHER'`,
+        [exemption.employeeId, id]);
+        if (!employee.rows[0]) throw new AuthError(400, "Staff exception must reference an active teacher in this school");
+      }
       const revision = prior.revision + 1;
       await client.query(`INSERT INTO audit_logs
         ("user",role,school_id,actor_user_id,action,module,record_id,metadata)
@@ -78,12 +84,15 @@ export function createAttendanceScheduleRouter(notify: AttendanceReviewNotice) {
   router.post("/school/attendance/assess", run(async (req, res) => {
     const id = school(req);
     assertSchoolOperationalAccess(req, id, ["SCHOOL_ADMIN"]);
-    const body = z.object({ afterStudentId: z.number().int().nonnegative().default(0) }).strict().safeParse(req.body ?? {});
+    const body = z.object({
+      afterStudentId: z.number().int().nonnegative().default(0),
+      afterEmployeeId: z.number().int().nonnegative().default(0),
+    }).strict().safeParse(req.body ?? {});
     if (!body.success) throw new AuthError(400, "Invalid assessment cursor");
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const result = await assessAttendanceDay(client, id, new Date(), body.data.afterStudentId, notify);
+      const result = await assessAttendanceDay(client, id, new Date(), body.data.afterStudentId, notify, body.data.afterEmployeeId);
       const ctx = getUserContext(req);
       await client.query(`INSERT INTO audit_logs("user",role,school_id,actor_user_id,action,module,metadata)
         VALUES('School administrator','SCHOOL_ADMIN',$1,$2,'Assessed school attendance','Attendance',$3::jsonb)`,
