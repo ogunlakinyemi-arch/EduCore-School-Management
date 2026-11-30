@@ -2,6 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { pool } from "@workspace/db";
 import { familyChildSchoolScope } from "../lib/family-child-school-scope";
 import { attendanceCardUidSql } from "../services/owner-uid-reader";
+import { effectiveAttendanceStatusSql } from "../services/attendance-cutoff-security";
 import {
   assertRoles,
   AuthError,
@@ -64,7 +65,7 @@ async function attendanceForStudent(
   const result = await pool.query(
     `SELECT ae.id, ae.student_id AS "studentId", ae.school_id AS "schoolId",
         ae.event_date AS date, ae.event_type AS "eventType",
-        ae.attendance_status AS status, ae.occurred_at AS "occurredAt",
+        ${effectiveAttendanceStatusSql("ae")} AS status, ae.occurred_at AS "occurredAt",
         ae.identification_method AS "identificationMethod",
         ${attendanceCardUidSql("ae")} AS "cardUid",
         discrepancy.status AS "discrepancyStatus"

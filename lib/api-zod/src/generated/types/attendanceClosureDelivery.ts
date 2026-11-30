@@ -6,7 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type AssessSchoolAttendanceBody = {
+export interface AttendanceClosureDelivery {
+  channel: string;
+  status: string;
+  reason: string;
   /** @minimum 0 */
-  afterStudentId?: number;
-};
+  count: number;
+}

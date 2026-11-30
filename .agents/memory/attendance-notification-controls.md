@@ -59,6 +59,9 @@ gate evidence or weakening device/tenant authorization.
 and explicitly separates missing exit evidence from actual absence. Approved
 teacher/manual corrections must remain authoritative.
 
-**How to apply:** Create reviewable discrepancies, not invented ABSENT events;
-retain original NFC provenance when corrections change status. Device keys and
-VAPID configuration alone never authorize real Development notification sends.
+**How to apply:** Missing exit evidence still creates reviewable discrepancies,
+never invented ABSENT events. The user's later explicit automatic 10:00 absence
+policy is a separate, approved school-entry rule; see
+`automatic-attendance-closure-policy.md`. Retain original NFC provenance when
+corrections change status. Device keys and VAPID configuration alone never
+authorize real Development notification sends.

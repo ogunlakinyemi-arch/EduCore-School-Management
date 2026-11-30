@@ -1,5 +1,8 @@
 import { attendanceDayOpen, readAttendanceSchedule, schoolClock, schoolLocalTimeInstant, type AttendanceDb } from "./attendance-schedule";
 import { createAutomaticAbsence, type AttendanceAbsenceNoticeQueue } from "./attendance-automatic-absence";
+import { attendanceCalendarEligibility } from "./attendance-calendar";
+import { effectiveAttendanceStatusSql } from "./attendance-cutoff-security";
+import { recordAttendanceDayClosure } from "./attendance-closure-summary";
 
 export type AttendanceReviewNotice = AttendanceAbsenceNoticeQueue;
 
@@ -16,14 +19,20 @@ export async function assessAttendanceDay(db: AttendanceDb, schoolId: number, no
     nextAfterStudentId: null as number | null, nextAfterEmployeeId: null as number | null,
   };
   if (!attendanceDayOpen(s, clock.date, clock.weekday)) return result;
+  if (s.automaticClosureEnabled) await db.query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))",
+    [`academic-calendar:${schoolId}`]);
+  const calendar = s.automaticClosureEnabled
+    ? await attendanceCalendarEligibility(db, schoolId, clock.date) : { students: true, teachers: false };
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
     [`attendance-assessment:${schoolId}:${clock.date}`]);
-  const students = await db.query(`SELECT id,first_name AS "firstName",last_name AS "lastName" FROM students
-    WHERE school_id=$1 AND UPPER(status)='ACTIVE' AND id>$2 ORDER BY id LIMIT 501`,
-  [schoolId, afterStudentId]);
+  const cutoffAt = schoolLocalTimeInstant(clock.date, s.absenceAssessment, s.timezone);
+  const students = calendar.students ? await db.query(`SELECT id,first_name AS "firstName",last_name AS "lastName" FROM students
+    WHERE school_id=$1 AND UPPER(status)='ACTIVE' AND id>$2
+      AND (NOT $3::boolean OR (created_at<=$4 AND (admission_date IS NULL OR admission_date<=$5::date)))
+    ORDER BY id LIMIT 501`,
+  [schoolId, afterStudentId, s.automaticClosureEnabled, cutoffAt, clock.date]) : { rows: [] };
   const page = students.rows.slice(0, 500);
   if (students.rows.length > 500) result.nextAfterStudentId = Number(page[499].id);
-  const cutoffAt = schoolLocalTimeInstant(clock.date, s.absenceAssessment, s.timezone);
   for (const student of page) {
     const studentId = Number(student.id);
     if (!attendanceDayOpen(s, clock.date, clock.weekday, studentId)) continue;
@@ -31,14 +40,15 @@ export async function assessAttendanceDay(db: AttendanceDb, schoolId: number, no
     // absence assessment. Re-read evidence only after acquiring it.
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
       [`attendance-state:${schoolId}:${studentId}:${clock.date}`]);
-    const events = (await db.query(`SELECT id,event_type AS "eventType",attendance_status AS status,
-      identification_method AS method,occurred_at AS "occurredAt" FROM attendance_events
-      WHERE school_id=$1 AND student_id=$2 AND event_date=$3 AND result='ACCEPTED'
-      ORDER BY occurred_at,id`, [schoolId, studentId, clock.date])).rows;
-    const eligibleEvents = events.filter(e => new Date(e.occurredAt).getTime() <= cutoffAt.getTime());
+    const events = (await db.query(`SELECT e.id,e.event_type AS "eventType",${effectiveAttendanceStatusSql("e")} AS status,
+      e.identification_method AS method,e.occurred_at AS "occurredAt" FROM attendance_events e
+      WHERE e.school_id=$1 AND e.student_id=$2 AND e.event_date=$3 AND e.result='ACCEPTED'
+      ORDER BY e.occurred_at,e.id`, [schoolId, studentId, clock.date])).rows;
+    const eligibleEvents = events.filter(e => !s.automaticClosureEnabled ||
+      new Date(e.occurredAt).getTime() <= cutoffAt.getTime());
     result.reviewed++;
     const present = eligibleEvents.some(e => ["PRESENT", "LATE"].includes(e.status)
-      && ["SCHOOL_ENTRY", "CLASSROOM_ENTRY"].includes(e.eventType));
+      && (s.automaticClosureEnabled ? e.eventType === "SCHOOL_ENTRY" : ["SCHOOL_ENTRY", "CLASSROOM_ENTRY"].includes(e.eventType)));
     // Device ingestion cannot create ABSENT/EXCUSED; either value is manual
     // or an authorized correction, even when original NFC provenance remains.
     const approvedAbsent = events.some(e => e.method !== "AUTOMATIC_CUTOFF" && ["ABSENT","EXCUSED"].includes(e.status));
@@ -62,7 +72,7 @@ export async function assessAttendanceDay(db: AttendanceDb, schoolId: number, no
      [schoolId, studentId, clock.date, present || approvedAbsent || manualPresent,
       lastGate?.eventType === "SCHOOL_EXIT", classroom]);
     const kinds: Array<{ kind: string; eventId: number | null; note: string }> = [];
-    if (s.rules.absenceReview && clock.time >= s.absenceAssessment &&
+    if (s.automaticClosureEnabled && s.rules.absenceReview && clock.time >= s.absenceAssessment &&
         !present && !approvedAbsent && !manualPresent && !alreadyClosed) {
       const name = [student.firstName, student.lastName].filter(Boolean).join(" ").trim() || "Student";
       const created = await createAutomaticAbsence(db, { schoolId, studentId, date: clock.date,
@@ -70,6 +80,10 @@ export async function assessAttendanceDay(db: AttendanceDb, schoolId: number, no
         cutoffTime: s.absenceAssessment, notificationsEnabled: s.rules.notifications, notify });
       if (created !== null) result.automaticallyAbsentStudents++;
     }
+    if (!s.automaticClosureEnabled && s.rules.absenceReview && clock.time >= s.absenceAssessment &&
+        !present && !approvedAbsent && !manualPresent)
+      kinds.push({ kind: "ABSENCE_REVIEW", eventId: null,
+        note: "No arrival/classroom evidence received by assessment time. Offline data, exemption or a correction may be pending; physical absence is not proven." });
     const reviewStart = clock.weekday === 5 ? s.fridayMissingTagOut : s.missingTagOutStart;
     if (s.rules.missingTagOut && clock.time >= reviewStart && lastGate?.eventType === "SCHOOL_ENTRY")
       kinds.push({ kind: "MISSING_TAG_OUT", eventId: Number(lastGate.id),
@@ -101,10 +115,11 @@ export async function assessAttendanceDay(db: AttendanceDb, schoolId: number, no
     }
   }
   if (result.nextAfterStudentId !== null) return result;
-  const teachers = await db.query(`SELECT id,first_name AS "firstName",last_name AS "lastName"
+  const teachers = calendar.teachers ? await db.query(`SELECT id,first_name AS "firstName",last_name AS "lastName"
     FROM employees WHERE school_id=$1 AND employment_status='ACTIVE'
-      AND upper(employee_type)='TEACHER' AND id>$2 ORDER BY id LIMIT 501`,
-  [schoolId, afterEmployeeId]);
+      AND upper(employee_type)='TEACHER' AND id>$2 AND created_at<=$3
+      AND (date_employed IS NULL OR date_employed<=$4::date) ORDER BY id LIMIT 501`,
+  [schoolId, afterEmployeeId, cutoffAt, clock.date]) : { rows: [] };
   const teacherPage = teachers.rows.slice(0, 500);
   if (teachers.rows.length > 500) result.nextAfterEmployeeId = Number(teacherPage[499].id);
   for (const teacher of teacherPage) {
@@ -112,10 +127,10 @@ export async function assessAttendanceDay(db: AttendanceDb, schoolId: number, no
     if (!attendanceDayOpen(s, clock.date, clock.weekday, undefined, employeeId)) continue;
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
       [`attendance-state:${schoolId}:${employeeId}:${clock.date}`]);
-    const events = (await db.query(`SELECT event_type AS "eventType",attendance_status AS status,
-      identification_method AS method,occurred_at AS "occurredAt"
-      FROM attendance_events WHERE school_id=$1 AND employee_id=$2 AND event_date=$3
-        AND result='ACCEPTED' ORDER BY occurred_at,id`, [schoolId, employeeId, clock.date])).rows;
+    const events = (await db.query(`SELECT e.event_type AS "eventType",${effectiveAttendanceStatusSql("e")} AS status,
+      e.identification_method AS method,e.occurred_at AS "occurredAt"
+      FROM attendance_events e WHERE e.school_id=$1 AND e.employee_id=$2 AND e.event_date=$3
+        AND e.result='ACCEPTED' ORDER BY e.occurred_at,e.id`, [schoolId, employeeId, clock.date])).rows;
     const eligibleEvents = events.filter(e => new Date(e.occurredAt).getTime() <= cutoffAt.getTime());
     const present = eligibleEvents.some(e => e.eventType === "SCHOOL_ENTRY" && ["PRESENT","LATE"].includes(e.status));
     const approvedAbsent = events.some(e => e.method !== "AUTOMATIC_CUTOFF" && ["ABSENT","EXCUSED"].includes(e.status));
@@ -131,5 +146,8 @@ export async function assessAttendanceDay(db: AttendanceDb, schoolId: number, no
       if (created !== null) result.automaticallyAbsentTeachers++;
     }
   }
+  if (s.automaticClosureEnabled && s.rules.absenceReview && clock.time >= "10:00" &&
+      (calendar.students || calendar.teachers) && result.nextAfterEmployeeId === null)
+    await recordAttendanceDayClosure(db, schoolId, clock.date);
   return result;
 }

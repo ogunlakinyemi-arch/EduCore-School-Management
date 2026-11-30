@@ -9,8 +9,8 @@ import { createDevelopmentCommunicationProviders } from "./services/communicatio
 import { reconcileFinanceCommunicationIntents } from "./routes/finance-communication-service";
 import { evaluateSubscriptionSchools } from "./services/subscription-enforcement";
 import { developmentWorkersPaused } from "./lib/development-worker-policy";
-import { assessDevelopmentSchools } from "./services/attendance-scheduler";
-import { queueStudentAttendanceCommunication } from "./routes/attendance";
+import { assessScheduledSchools } from "./services/attendance-scheduler";
+import { queueAttendanceCutoffCommunication } from "./routes/attendance";
 import { verifyRemovalRuntimeTarget } from "./services/development-settlement-removal";
 import { queueTeacherPeriodNotifications } from "./services/teacher-period-notifications";
 import {createCalendarRolloverTick} from "./services/academic-calendar-rollover-worker";
@@ -67,9 +67,17 @@ app.listen(port, (err) => {
     run: async () => {
       if (Date.now() - lastSubscriptionEvaluation >= 60_000) {
         await evaluateSubscriptionSchools();
-        await assessDevelopmentSchools(queueStudentAttendanceCommunication);
         lastSubscriptionEvaluation = Date.now();
       }
+    },
+  }, {
+    name: "School-local attendance assessment worker",
+    run: async () => {
+        await assessScheduledSchools(queueAttendanceCutoffCommunication);
+    },
+  }, {
+    name: "Finance communication intent maintenance",
+    run: async () => {
       await reconcileFinanceCommunicationIntents(pool, 50);
     },
   }, {

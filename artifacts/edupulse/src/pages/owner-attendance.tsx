@@ -7,6 +7,7 @@ import {
 } from '@workspace/api-client-react';
 import type { OwnerAttendanceReport } from '@workspace/api-client-react';
 import { Button, EmptyState, ErrorState, PageHeading } from '@/components/shared';
+import { AttendanceClosureSummary } from '@/components/attendance-closure-summary';
 
 type Evidence = OwnerAttendanceReport['rows'][number]['gateEntries'][number];
 const DAY = 86400000;
@@ -105,6 +106,7 @@ export function OwnerAttendancePage() {
           <Download size={15} />{exporting ? 'Preparing CSV…' : 'Export CSV (selected filters)'}</Button>
       </div>
       {!rangeValid && <p role="alert" className="mb-4 text-sm text-[hsl(var(--destructive))]">Choose a valid date range of at most 31 days.</p>}
+      {sid > 0 && <AttendanceClosureSummary schoolId={sid} date={to} />}
       {exportError && <p role="alert" className="mb-4 text-sm text-[hsl(var(--destructive))]">{exportError}</p>}
       {dirFailed && <ErrorState retry={() => { void directory.refetch(); void classes.refetch(); }} message="Schools or classes could not be loaded. Retry before querying or exporting." />}
       {dirFailed ? null : !ready ? <div className="panel"><EmptyState icon={ClipboardCheck} title="Choose filters" description={type === 'STUDENT' ? 'Select a school, a class and a date range to view attendance.' : 'Select a school and a date range to view teacher gate attendance.'} /></div>

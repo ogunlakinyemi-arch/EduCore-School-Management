@@ -11,6 +11,9 @@ const fireEvent = { change: (el: any, { target }: any) => act(() => { const prot
 const byId = (id: string) => host.querySelector(`[data-testid="${id}"]`) as any;
 const waitFor = async (f: () => void) => { await act(async () => { await Promise.resolve(); }); f(); };
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('@/components/attendance-closure-summary', () => ({
+  AttendanceClosureSummary: ({ schoolId, date }: any) => <div data-testid="closure-scope">{schoolId}:{date}</div>,
+}));
 
 const m = vi.hoisted(() => ({ state: {} as any, classesArgs: [] as any[], recArgs: [] as any[], exportFn: vi.fn(), report: null as any }));
 vi.mock('@workspace/api-client-react', () => ({

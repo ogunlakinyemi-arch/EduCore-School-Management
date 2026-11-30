@@ -22,6 +22,7 @@ import {loadOwnerDeliveryControls,ownerNotificationDevelopment,ownerNotification
 import { teacherPeriodPrefix, teacherPeriodStillCurrent } from "./teacher-period-notifications";
 import {teacherTelegramRecipient} from "./teacher-telegram";
 import {missingTelegramDestination,communicationCampaignCurrent} from "./telegram-delivery-continuity";
+import { automaticAbsenceNoticeCurrent } from "./attendance-cutoff-security";
 
 export type CommunicationCategory =
   | "ATTENDANCE"
@@ -1053,6 +1054,12 @@ export async function dispatchCommunicationDeliveries(
       );
       summary.skipped += 1;
       continue;
+    }
+    if (!await automaticAbsenceNoticeCurrent(pool, record.schoolId === null ? null : Number(record.schoolId), record.eventKey)) {
+      await pool.query(`UPDATE communication_deliveries SET status='CANCELLED',
+        error_code='ATTENDANCE_ABSENCE_RECONCILED',last_error='Automatic absence was corrected or reconciled',
+        updated_at=$2 WHERE id=$1 AND status='PROCESSING'`, [delivery.id, normalizedDate(now())]);
+      summary.skipped++; continue;
     }
     if (record.eventKey?.startsWith(teacherPeriodPrefix)
       && (!["PUSH","TELEGRAM","EMAIL"].includes(delivery.channel) || !await teacherPeriodStillCurrent(pool,record,now()))) {

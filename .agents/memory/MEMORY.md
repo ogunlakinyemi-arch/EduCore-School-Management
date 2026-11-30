@@ -100,6 +100,7 @@
 - [Dashboard overlay policy](admin-form-presentation-policy.md) — all roles are in UX scope; genuine overlays above content, inline expansions in flow, unchanged authorization and saving.
 - [Academic oversight filters](academic-oversight-filter-policy.md) — use school-owned academic periods, not typed IDs or duplicate financial terms; never default ambiguously across schools.
 - [Attendance engine policy](attendance-notification-controls.md) — preserve school-specific safeguards when extending schedules; morning Tag-in is provisional, never biometric proof.
+- [Automatic attendance closure](automatic-attendance-closure-policy.md) — approved 10:00 school-entry absence and audited teacher exceptions; immutable corrections and signed offline evidence.
 - [Telegram invitation authority](telegram-invitation-authority.md) — Admin-known links start onboarding only; final chat binding requires a fresh parent-owned token and consent.
 - [Production DB outage signals](production-db-outage-signals.md) — pool termination crashes the API; DB failures masquerade as 401 sign-outs; 28000 reason isn't logged.
 - [Push worker activation](pwa-push-readiness.md) — proxy-private offline assets must stay uncached without making optional cache warming block push activation.

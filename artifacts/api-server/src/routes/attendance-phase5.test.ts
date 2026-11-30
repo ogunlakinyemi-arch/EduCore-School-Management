@@ -107,6 +107,11 @@ const poolMock = vi.hoisted(() => {
           .sort((a,b)=>new Date(b.occurredAt).getTime()-new Date(a.occurredAt).getTime()).slice(0,1));
       }
       if (text.includes("FROM school_subscription_manual_locks")) return result([]);
+      if (text.includes("SELECT nc.id FROM nfc_cards nc")) {
+        const card = state.cards.find(c => c.id === Number(values[0]) && c.schoolId === Number(values[1])
+          && c.studentId === Number(values[2]) && c.status === "ACTIVE");
+        return result(card ? [{ id: card.id }] : []);
+      }
       if (["BEGIN", "COMMIT", "ROLLBACK"].includes(text) || text.includes("pg_advisory_xact_lock")) {
         return result([]);
       }
@@ -191,6 +196,14 @@ const poolMock = vi.hoisted(() => {
 });
 
 vi.mock("@workspace/db", () => ({ pool: poolMock }));
+// These device/identity regression cases do not exercise financial eligibility.
+vi.mock("../services/subscription-enforcement", async original => ({
+  ...await original<typeof import("../services/subscription-enforcement")>(),
+  assertSubscriptionAccess: vi.fn(async () => {}),
+}));
+vi.mock("../services/student-nfc-payment-evidence", () => ({
+  assertVerifiedStudentNfcPayment: vi.fn(async () => {}),
+}));
 
 import attendanceRouter from "./attendance";
 import { AuthError } from "../middlewares/auth";

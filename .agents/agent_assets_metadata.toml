@@ -1050,3 +1050,17 @@ mtime_ms = 1795792481157
 storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:f8ad4f13-ad39-4544-9de2-99a39f6d556c/1a12c7f0-b3c4-4068-939a-be947c69c1b8/4f88df43-9ea9-43a8-a6fb-4675ebe9527c"
 storage_version_token = "1795792525089594"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "0KpanSd4BX1XMe9ghJbWl"
+uri = "file://docs/automatic-attendance-closure.md"
+type = "text"
+title = "Automatic attendance closure report"
+description = "Exact files changed, verification results, migration requirements and activation blockers."
+logical_id = "305b67ef-e053-457d-b0f4-d6d0eb43b1f5"
+content_hash = "sha256:e057816ac17d47eba84cb7752df7acd15088965d843c05fbb2284a33d3949774"
+size = 11036
+mtime_ms = 1796077686940
+storage_uri = "gcs://replit-rams-assets-riker/rams/assets/repl:f8ad4f13-ad39-4544-9de2-99a39f6d556c/305b67ef-e053-457d-b0f4-d6d0eb43b1f5/c4acbf26-32ab-4a9f-b41e-fd875769f4b2"
+storage_version_token = "1796077704979232"
+content_type = "text/markdown"

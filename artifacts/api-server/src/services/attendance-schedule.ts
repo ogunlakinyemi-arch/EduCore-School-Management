@@ -9,6 +9,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => {
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }, "Invalid calendar date");
 export const attendanceScheduleSchema = z.object({
+  automaticClosureEnabled: z.boolean().default(false),
   timezone: z.string().max(80).refine(v => {
     try { new Intl.DateTimeFormat("en", { timeZone: v }).format(); return true; } catch { return false; }
   }, "Use an IANA timezone"),
@@ -35,6 +36,10 @@ export const attendanceScheduleSchema = z.object({
     allowReentry: z.boolean(), provisionalClassPresence: z.boolean(),
   }).strict(),
 }).strict().superRefine((s, ctx) => {
+  if (s.automaticClosureEnabled && s.absenceAssessment !== "10:00")
+    ctx.addIssue({ code: "custom", message: "Automatic attendance closure requires the 10:00 school-local cutoff" });
+  if (s.automaticClosureEnabled && !s.rules.absenceReview)
+    ctx.addIssue({ code: "custom", message: "Enable absence assessment before enabling automatic closure" });
   const ordered = s.arrivalStart < s.arrivalEnd && s.arrivalEnd <= s.lateCutoff
     && s.lateCutoff < s.absenceAssessment && s.lateCutoff <= s.classroomDeadline
     && s.absenceAssessment < s.weekdaysClosing && s.absenceAssessment < s.fridayClosing
@@ -53,6 +58,7 @@ export function schoolClosingTime(s: AttendanceSchedule, weekday: number): strin
     ?? (weekday === 5 ? s.fridayClosing : s.weekdaysClosing);
 }
 export const defaultAttendanceSchedule: AttendanceSchedule = {
+  automaticClosureEnabled: false,
   timezone: "Africa/Lagos", operatingDays: [1, 2, 3, 4, 5],
   arrivalStart: "06:45", arrivalEnd: "07:45", lateCutoff: "08:00", absenceAssessment: "10:00",
   weekdaysClosing: "14:00", fridayClosing: "13:00", missingTagOutStart: "14:00",
@@ -66,10 +72,10 @@ export const defaultAttendanceSchedule: AttendanceSchedule = {
 export const attendanceRulePrecedence = [
   "Authenticated tenant/device/card and subscription permissions always apply",
   "Approved corrections and manual classroom evidence remain authoritative",
-  "Closures, non-operating days and student exemptions suppress automated assessments",
+  "Calendar holidays, closures, non-operating days and approved student/teacher exceptions suppress automatic closure",
   "Immutable event identity and duplicate suppression precede any state change",
   "School-day state and reader mode determine entry/exit; stale ambiguous scans require review",
-  "Schedule thresholds classify lateness and create reviews, never physical-absence proof",
+  "Enabled automatic closure records administrative absence at 10:00; it is not biometric or physical-location proof",
   "Notification intent obeys school rules plus Owner policy and recipient preferences at dispatch",
 ];
 export async function readAttendanceSchedule(db: AttendanceDb, schoolId: number) {

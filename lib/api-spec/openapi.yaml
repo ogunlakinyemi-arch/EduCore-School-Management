@@ -186,6 +186,8 @@ paths:
     $ref: "./attendance-schedule.yaml#/paths/~1school~1attendance~1schedule"
   /school/attendance/assess:
     $ref: "./attendance-schedule.yaml#/paths/~1school~1attendance~1assess"
+  /school/attendance/closure:
+    $ref: "./attendance-schedule.yaml#/paths/~1school~1attendance~1closure"
   /communication/telegram/status:
     $ref: "./telegram.yaml#/paths/~1communication~1telegram~1status"
   /communication/telegram/health:

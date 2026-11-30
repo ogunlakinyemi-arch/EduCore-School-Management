@@ -94,8 +94,8 @@ function fixture(schedule=defaults()) {
   const reviews=new Set<string>();
   const query=vi.fn(async(sql:string,values:any[]=[])=>{
     if(sql.includes("SELECT metadata"))return {rows:[{metadata:{schedule,revision:1}}]};
-    if(sql.includes("SELECT id FROM students"))return {rows:[{id:11},{id:12}].filter(s=>s.id>values[1])};
-    if(sql.includes('attendance_status AS status'))return {rows:events[values[1]]??[]};
+    if(sql.includes("FROM students") && sql.includes("id>$2"))return {rows:[{id:11},{id:12}].filter(s=>s.id>values[1])};
+    if(sql.includes('AS status') && sql.includes('FROM attendance_events e'))return {rows:events[values[1]]??[]};
     if(sql.includes("INSERT INTO attendance_discrepancies")) {
       const key=`${values[0]}:${values[1]}:${values[3]}:${values[5]}`;
       if(reviews.has(key))return {rows:[]};

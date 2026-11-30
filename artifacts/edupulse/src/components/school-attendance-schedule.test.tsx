@@ -156,9 +156,27 @@ describe('school attendance schedule', () => {
   it('continues assessment batches while cursor is present', () => {
     render(1, true);
     click(q('[data-testid=button-run-assessment]'));
-    expect(st.assess.mock.calls[0][0]).toEqual({ params: { schoolId: 1 }, data: { afterStudentId: 0 } });
+    expect(st.assess.mock.calls[0][0]).toEqual({ params: { schoolId: 1 }, data: { afterStudentId: 0, afterEmployeeId: 0 } });
     act(() => st.assess.mock.calls[0][1].onSuccess({ date: '2025-01-06', reviewed: 100, created: 3, nextAfterStudentId: 100 }));
     click(q('[data-testid=button-continue-assessment]'));
     expect(st.assess.mock.calls[1][0].data.afterStudentId).toBe(100);
+  });
+  it('saves explicit automatic closure and audited teacher exceptions without changing other rules', () => {
+    render(7, true);
+    click(q('input[aria-label="Enable automatic attendance closure"]'));
+    click(Array.from(box.querySelectorAll('button')).find(b => b.textContent === 'Add teacher exception')!);
+    const labels = Array.from(box.querySelectorAll('label'));
+    const input = (label: string) => labels.find(l => l.textContent?.includes(label))!.querySelector('input') as HTMLInputElement;
+    type(input('Teacher employee ID'), '21');
+    type(input('Leave / non-working from'), '2026-11-30');
+    type(input('Leave / non-working to'), '2026-12-01');
+    type(input('Approved exception reason'), 'Approved medical leave');
+    type(q('textarea') as HTMLTextAreaElement, 'Reviewed calendar, leave and signed offline support');
+    act(() => { q('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(st.mutate.mock.calls[0][0]).toMatchObject({ params: { schoolId: 7 }, data: {
+      schedule: { automaticClosureEnabled: true, absenceAssessment: '10:00',
+        staffExemptions: [{ employeeId: 21, from: '2026-11-30', to: '2026-12-01', reason: 'Approved medical leave' }] },
+    } });
+    expect((q('input[aria-label="Attendance cutoff / review time"]') as HTMLInputElement).disabled).toBe(true);
   });
 });

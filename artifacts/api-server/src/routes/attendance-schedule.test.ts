@@ -9,6 +9,9 @@ const fixture = vi.hoisted(() => ({
 }));
 vi.mock('@workspace/db', () => {
   const query = async (sql: string, values: any[] = []) => {
+    if (sql.includes("SELECT id FROM employees")) {
+      return { rows: values[0] === 21 && values[1] === 7 ? [{ id: 21 }] : [] };
+    }
     if (/SELECT[\s\S]*FROM audit_logs/i.test(sql)) {
       fixture.reads.push(sql);
       // audit_logs uses "timestamp", not created_at. The previous permissive
@@ -112,5 +115,24 @@ describe('existing attendance schedule API contract', () => {
       expect((await request('PUT',7,{revision:0,schedule:defaultAttendanceSchedule,reason:'Attempt change'})).status).toBe(404);
     }
     expect(fixture.writes).toBe(0);
+  });
+  it('saves audited same-school teacher exceptions and refuses another employee', async () => {
+    const schedule = { ...structuredClone(defaultAttendanceSchedule), automaticClosureEnabled: true,
+      staffExemptions: [{ employeeId: 21, from: '2026-11-30', to: '2026-12-01', reason: 'Approved leave' }] };
+    const response = await request('PUT', 7, { revision: 0, schedule, reason: 'Reviewed attendance closure setup' });
+    expect(response.status).toBe(200);
+    expect(await (await request('GET')).json()).toMatchObject({ schedule: { automaticClosureEnabled: true, staffExemptions: schedule.staffExemptions } });
+    schedule.staffExemptions[0].employeeId = 99;
+    expect((await request('PUT', 7, { revision: 1, schedule, reason: 'Attempt cross-school exception' })).status).toBe(400);
+    expect(fixture.writes).toBe(1);
+  });
+  it('keeps staff leave and closure setup when a legacy client omits the new fields', async () => {
+    const schedule = { ...structuredClone(defaultAttendanceSchedule), automaticClosureEnabled: true,
+      staffExemptions: [{ employeeId: 21, from: '2026-11-30', to: '2026-12-01', reason: 'Approved leave' }] };
+    fixture.schedules.set(7, { revision: 1, schedule });
+    const legacy: any = structuredClone(schedule); delete legacy.staffExemptions; delete legacy.automaticClosureEnabled;
+    const response = await request('PUT', 7, { revision: 1, schedule: legacy, reason: 'Legacy closing-time update' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ schedule: { automaticClosureEnabled: true, staffExemptions: schedule.staffExemptions } });
   });
 });

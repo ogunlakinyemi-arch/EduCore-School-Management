@@ -1411,6 +1411,7 @@ export const GetSchoolAttendanceScheduleQueryParams = zod.object({
   "schoolId": zod.coerce.number().int().min(1)
 })
 
+export const getSchoolAttendanceScheduleResponseScheduleAutomaticClosureEnabledDefault = false;
 export const getSchoolAttendanceScheduleResponseScheduleTimezoneDefault = `Africa/Lagos`;
 export const getSchoolAttendanceScheduleResponseScheduleOperatingDaysItemMax = 7;
 
@@ -1436,8 +1437,10 @@ export const getSchoolAttendanceScheduleResponseScheduleOfflineMaxHoursMax = 878
 
 
 
+
 export const GetSchoolAttendanceScheduleResponse = zod.object({
   "schedule": zod.object({
+  "automaticClosureEnabled": zod.boolean().default(getSchoolAttendanceScheduleResponseScheduleAutomaticClosureEnabledDefault).describe('Explicit setup approval; legacy schedules stay review-only until enabled with reviewed leave, calendar and offline signing support.'),
   "timezone": zod.string().default(getSchoolAttendanceScheduleResponseScheduleTimezoneDefault),
   "operatingDays": zod.array(zod.number().int().min(1).max(getSchoolAttendanceScheduleResponseScheduleOperatingDaysItemMax)),
   "arrivalStart": zod.string().default(getSchoolAttendanceScheduleResponseScheduleArrivalStartDefault),
@@ -1469,6 +1472,12 @@ export const GetSchoolAttendanceScheduleResponse = zod.object({
   "to": zod.coerce.date(),
   "reason": zod.string()
 })),
+  "staffExemptions": zod.array(zod.object({
+  "employeeId": zod.number().int().min(1),
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date(),
+  "reason": zod.string()
+})).optional(),
   "rules": zod.object({
   "entryEnabled": zod.boolean(),
   "exitEnabled": zod.boolean(),
@@ -1497,6 +1506,7 @@ export const UpdateSchoolAttendanceScheduleQueryParams = zod.object({
 
 export const updateSchoolAttendanceScheduleBodyRevisionMin = 0;
 
+export const updateSchoolAttendanceScheduleBodyScheduleAutomaticClosureEnabledDefault = false;
 export const updateSchoolAttendanceScheduleBodyScheduleTimezoneDefault = `Africa/Lagos`;
 export const updateSchoolAttendanceScheduleBodyScheduleOperatingDaysItemMax = 7;
 
@@ -1520,6 +1530,7 @@ export const updateSchoolAttendanceScheduleBodyScheduleDuplicateSecondsMax = 600
 
 export const updateSchoolAttendanceScheduleBodyScheduleOfflineMaxHoursMax = 8784;
 
+
 export const updateSchoolAttendanceScheduleBodyReasonMin = 3;
 export const updateSchoolAttendanceScheduleBodyReasonMax = 500;
 
@@ -1528,6 +1539,7 @@ export const updateSchoolAttendanceScheduleBodyReasonMax = 500;
 export const UpdateSchoolAttendanceScheduleBody = zod.object({
   "revision": zod.number().int().min(updateSchoolAttendanceScheduleBodyRevisionMin),
   "schedule": zod.object({
+  "automaticClosureEnabled": zod.boolean().default(updateSchoolAttendanceScheduleBodyScheduleAutomaticClosureEnabledDefault).describe('Explicit setup approval; legacy schedules stay review-only until enabled with reviewed leave, calendar and offline signing support.'),
   "timezone": zod.string().default(updateSchoolAttendanceScheduleBodyScheduleTimezoneDefault),
   "operatingDays": zod.array(zod.number().int().min(1).max(updateSchoolAttendanceScheduleBodyScheduleOperatingDaysItemMax)),
   "arrivalStart": zod.string().default(updateSchoolAttendanceScheduleBodyScheduleArrivalStartDefault),
@@ -1559,6 +1571,12 @@ export const UpdateSchoolAttendanceScheduleBody = zod.object({
   "to": zod.coerce.date(),
   "reason": zod.string()
 })),
+  "staffExemptions": zod.array(zod.object({
+  "employeeId": zod.number().int().min(1),
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date(),
+  "reason": zod.string()
+})).optional(),
   "rules": zod.object({
   "entryEnabled": zod.boolean(),
   "exitEnabled": zod.boolean(),
@@ -1576,6 +1594,7 @@ export const UpdateSchoolAttendanceScheduleBody = zod.object({
   "reason": zod.string().min(updateSchoolAttendanceScheduleBodyReasonMin).max(updateSchoolAttendanceScheduleBodyReasonMax)
 })
 
+export const updateSchoolAttendanceScheduleResponseScheduleAutomaticClosureEnabledDefault = false;
 export const updateSchoolAttendanceScheduleResponseScheduleTimezoneDefault = `Africa/Lagos`;
 export const updateSchoolAttendanceScheduleResponseScheduleOperatingDaysItemMax = 7;
 
@@ -1601,8 +1620,10 @@ export const updateSchoolAttendanceScheduleResponseScheduleOfflineMaxHoursMax = 
 
 
 
+
 export const UpdateSchoolAttendanceScheduleResponse = zod.object({
   "schedule": zod.object({
+  "automaticClosureEnabled": zod.boolean().default(updateSchoolAttendanceScheduleResponseScheduleAutomaticClosureEnabledDefault).describe('Explicit setup approval; legacy schedules stay review-only until enabled with reviewed leave, calendar and offline signing support.'),
   "timezone": zod.string().default(updateSchoolAttendanceScheduleResponseScheduleTimezoneDefault),
   "operatingDays": zod.array(zod.number().int().min(1).max(updateSchoolAttendanceScheduleResponseScheduleOperatingDaysItemMax)),
   "arrivalStart": zod.string().default(updateSchoolAttendanceScheduleResponseScheduleArrivalStartDefault),
@@ -1634,6 +1655,12 @@ export const UpdateSchoolAttendanceScheduleResponse = zod.object({
   "to": zod.coerce.date(),
   "reason": zod.string()
 })),
+  "staffExemptions": zod.array(zod.object({
+  "employeeId": zod.number().int().min(1),
+  "from": zod.coerce.date(),
+  "to": zod.coerce.date(),
+  "reason": zod.string()
+})).optional(),
   "rules": zod.object({
   "entryEnabled": zod.boolean(),
   "exitEnabled": zod.boolean(),
@@ -1663,17 +1690,82 @@ export const AssessSchoolAttendanceQueryParams = zod.object({
 export const assessSchoolAttendanceBodyAfterStudentIdDefault = 0;
 export const assessSchoolAttendanceBodyAfterStudentIdMin = 0;
 
+export const assessSchoolAttendanceBodyAfterEmployeeIdDefault = 0;
+export const assessSchoolAttendanceBodyAfterEmployeeIdMin = 0;
+
 
 
 export const AssessSchoolAttendanceBody = zod.object({
-  "afterStudentId": zod.number().int().min(assessSchoolAttendanceBodyAfterStudentIdMin).default(assessSchoolAttendanceBodyAfterStudentIdDefault)
+  "afterStudentId": zod.number().int().min(assessSchoolAttendanceBodyAfterStudentIdMin).default(assessSchoolAttendanceBodyAfterStudentIdDefault),
+  "afterEmployeeId": zod.number().int().min(assessSchoolAttendanceBodyAfterEmployeeIdMin).default(assessSchoolAttendanceBodyAfterEmployeeIdDefault)
 })
 
 export const AssessSchoolAttendanceResponse = zod.object({
   "date": zod.string(),
   "reviewed": zod.number().int(),
   "created": zod.number().int(),
-  "nextAfterStudentId": zod.number().int().nullable()
+  "nextAfterStudentId": zod.number().int().nullable(),
+  "nextAfterEmployeeId": zod.number().int().nullish(),
+  "automaticallyAbsentStudents": zod.number().int().optional(),
+  "automaticallyAbsentTeachers": zod.number().int().optional()
+})
+
+
+/**
+ * @summary Read automatic attendance closure for an authorized School Admin or Owner
+ */
+
+export const getAttendanceClosureQueryDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const GetAttendanceClosureQueryParams = zod.object({
+  "schoolId": zod.coerce.number().int().min(1),
+  "date": zod.coerce.string().regex(getAttendanceClosureQueryDateRegExp)
+})
+
+export const getAttendanceClosureResponseExpectedStudentsMin = 0;
+
+export const getAttendanceClosureResponseExpectedTeachersMin = 0;
+
+export const getAttendanceClosureResponsePresentStudentsMin = 0;
+
+export const getAttendanceClosureResponsePresentTeachersMin = 0;
+
+export const getAttendanceClosureResponseAutomaticallyAbsentStudentsMin = 0;
+
+export const getAttendanceClosureResponseAutomaticallyAbsentTeachersMin = 0;
+
+export const getAttendanceClosureResponseCorrectionsMin = 0;
+
+export const getAttendanceClosureResponseOfflineReconciliationsMin = 0;
+
+export const getAttendanceClosureResponseDeliveriesItemCountMin = 0;
+
+
+
+export const GetAttendanceClosureResponse = zod.object({
+  "schoolId": zod.number().int(),
+  "date": zod.string(),
+  "timezone": zod.string(),
+  "cutoffAt": zod.string(),
+  "revision": zod.number().int(),
+  "enabled": zod.boolean(),
+  "eligibleSchoolDay": zod.boolean(),
+  "closedAt": zod.string().nullable(),
+  "expectedStudents": zod.number().int().min(getAttendanceClosureResponseExpectedStudentsMin),
+  "expectedTeachers": zod.number().int().min(getAttendanceClosureResponseExpectedTeachersMin),
+  "presentStudents": zod.number().int().min(getAttendanceClosureResponsePresentStudentsMin),
+  "presentTeachers": zod.number().int().min(getAttendanceClosureResponsePresentTeachersMin),
+  "automaticallyAbsentStudents": zod.number().int().min(getAttendanceClosureResponseAutomaticallyAbsentStudentsMin),
+  "automaticallyAbsentTeachers": zod.number().int().min(getAttendanceClosureResponseAutomaticallyAbsentTeachersMin),
+  "corrections": zod.number().int().min(getAttendanceClosureResponseCorrectionsMin),
+  "offlineReconciliations": zod.number().int().min(getAttendanceClosureResponseOfflineReconciliationsMin),
+  "deliveries": zod.array(zod.object({
+  "channel": zod.string(),
+  "status": zod.string(),
+  "reason": zod.string(),
+  "count": zod.number().int().min(getAttendanceClosureResponseDeliveriesItemCountMin)
+}))
 })
 
 

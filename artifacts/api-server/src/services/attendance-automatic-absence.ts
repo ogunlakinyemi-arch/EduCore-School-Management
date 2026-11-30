@@ -7,6 +7,7 @@ export type AttendanceAbsenceNotice = {
   eventKey: string;
   subject: string;
   body: string;
+  link?: string;
   channels?: Array<"IN_APP" | "SMS" | "PUSH" | "EMAIL" | "TELEGRAM">;
 };
 

@@ -12,7 +12,7 @@ const DAYS: [number, string][] = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu']
 const CLOSING_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
 const TIMES: [keyof SchoolAttendanceSchedule, string][] = [
   ['arrivalStart', 'Arrival opens'], ['arrivalEnd', 'Arrival closes'], ['lateCutoff', 'Late after'],
-  ['absenceAssessment', 'Absence review runs at'], ['weekdaysClosing', 'Weekday school closing'], ['fridayClosing', 'Friday school closing'],
+  ['absenceAssessment', 'Attendance cutoff / review time'], ['weekdaysClosing', 'Weekday school closing'], ['fridayClosing', 'Friday school closing'],
   ['missingTagOutStart', 'Missing tag-out window opens'], ['missingTagOutEnd', 'Missing tag-out window ends'],
   ['fridayMissingTagOut', 'Friday missing tag-out check'], ['classroomDeadline', 'Classroom presence deadline'],
 ];
@@ -23,7 +23,7 @@ const RULES: [keyof SchoolAttendanceScheduleRules, string, string][] = [
   ['entryEnabled', 'Gate entry', 'Accept Tag-in at the gate.'],
   ['exitEnabled', 'Gate exit', 'Accept Tag-out; exit never removes class presence.'],
   ['lateness', 'Lateness', 'Mark arrivals after the late cutoff as late.'],
-  ['absenceReview', 'Absence review', 'Create review items for students with no record. This is not a physical absence finding.'],
+  ['absenceReview', 'Absence assessment', 'Create automatic absences when closure is enabled; otherwise retain review-only behavior.'],
   ['classroomAnomalies', 'Classroom anomalies', 'Flag gate/classroom mismatches for review.'],
   ['missingTagOut', 'Missing tag-out', 'Flag students with entry but no exit after closing.'],
   ['offlineSync', 'Offline sync', 'Accept queued device events within the offline limit.'],
@@ -42,6 +42,8 @@ function errMsg(e: unknown): string {
 
 export function validateSchedule(s: SchoolAttendanceSchedule, reason: string): string[] {
   const out: string[] = [];
+  if (s.automaticClosureEnabled && s.absenceAssessment !== '10:00') out.push('Automatic closure requires the 10:00 school-local cutoff.');
+  if (s.automaticClosureEnabled && !s.rules.absenceReview) out.push('Enable absence assessment before enabling automatic closure.');
   if (!s.timezone.trim()) out.push('Timezone is required.');
   if (!s.operatingDays.length) out.push('Select at least one operating day.');
   for (const [key, label] of TIMES) if (!TIME_RE.test(String(s[key]))) out.push(`${label} must be a valid time.`);
@@ -56,6 +58,10 @@ export function validateSchedule(s: SchoolAttendanceSchedule, reason: string): s
   s.exemptions.forEach((x, i) => {
     if (!Number.isInteger(x.studentId) || x.studentId < 1 || !DATE_RE.test(x.from) || !DATE_RE.test(x.to) || !x.reason.trim()) out.push(`Exemption ${i + 1} needs student ID, dates and reason.`);
     else if (x.from > x.to) out.push(`Exemption ${i + 1} ends before it starts.`);
+  });
+  (s.staffExemptions ?? []).forEach((x, i) => {
+    if (!Number.isInteger(x.employeeId) || x.employeeId < 1 || !DATE_RE.test(x.from) || !DATE_RE.test(x.to) ||
+      x.from > x.to || x.reason.trim().length < 3) out.push(`Staff exception ${i + 1} needs a teacher ID, ordered dates and reason.`);
   });
   if (reason.trim().length < 3) out.push('Reason for change must be at least 3 characters.');
   return out;
@@ -75,6 +81,7 @@ export function SchoolAttendanceSchedulePanel({ schoolId, canEdit }: { schoolId:
   const [saveError, setSaveError] = useState('');
   const [assessMsg, setAssessMsg] = useState('');
   const [cursor, setCursor] = useState<number | null>(null);
+  const [employeeCursor, setEmployeeCursor] = useState<number | null>(null);
   const activeSchool = useRef(schoolId);
   activeSchool.current = schoolId;
 
@@ -86,7 +93,7 @@ export function SchoolAttendanceSchedulePanel({ schoolId, canEdit }: { schoolId:
   const key = view ? `${schoolId}:${view.revision}` : '';
   useEffect(() => {
     if (view && key !== initKey) {
-      setInitKey(key); setDraft(structuredClone(view.schedule)); setReason(''); setSaved(false); setSaveError(''); setShowErrors(false); setAssessMsg(''); setCursor(null);
+      setInitKey(key); setDraft(structuredClone(view.schedule)); setReason(''); setSaved(false); setSaveError(''); setShowErrors(false); setAssessMsg(''); setCursor(null); setEmployeeCursor(null);
     }
   }, [view, key, initKey]);
 
@@ -132,11 +139,14 @@ export function SchoolAttendanceSchedulePanel({ schoolId, canEdit }: { schoolId:
   };
   const runAssess = (after: number) => {
     const target = schoolId; setAssessMsg('');
-    assess.mutate({ params: { schoolId: target }, data: { afterStudentId: after } }, {
+    assess.mutate({ params: { schoolId: target }, data: { afterStudentId: after,
+      afterEmployeeId: after === 0 ? 0 : employeeCursor ?? 0 } }, {
       onSuccess: r => {
         if (activeSchool.current !== target) return;
-        setCursor(r.nextAfterStudentId);
-        setAssessMsg(`${r.date}: reviewed ${r.reviewed}, created ${r.created} review item(s).${r.nextAfterStudentId != null ? ' More students remain.' : ' Complete.'}`);
+        setCursor(r.nextAfterStudentId ?? (r.nextAfterEmployeeId != null ? 2147483647 : null));
+        setEmployeeCursor(r.nextAfterEmployeeId ?? null);
+        setAssessMsg(`${r.date}: reviewed ${r.reviewed}, created ${r.created} review item(s), automatically absent ${r.automaticallyAbsentStudents ?? 0} student(s) and ${r.automaticallyAbsentTeachers ?? 0} teacher(s).${r.nextAfterStudentId != null || r.nextAfterEmployeeId != null ? ' More people remain.' : ' Complete.'}`);
+        void cache.invalidateQueries({ queryKey: ['/api/school/attendance/closure'] });
       },
       onError: err => { if (activeSchool.current === target) setAssessMsg(`Assessment failed: ${errMsg(err)}`); },
     });
@@ -155,13 +165,26 @@ export function SchoolAttendanceSchedulePanel({ schoolId, canEdit }: { schoolId:
         {ro && <p role="status" data-testid="text-schedule-readonly">Read-only. Only the School Admin can change this school's schedule; Platform Owner access is read-only.</p>}
         <p><strong>Precedence:</strong> <span data-testid="text-precedence">{view.precedence.join(' → ')}</span></p>
         <ul className="list-disc space-y-1 pl-5 text-xs text-[hsl(var(--muted-foreground))]">
-          <li>Absence review items mean no attendance record was found; they are not proof of physical absence until reviewed.</li>
+          <li>When enabled, automatic closure marks missing school-entry attendance ABSENT at 10:00 school-local time. This is an administrative status, not proof of physical location.</li>
           <li>Approved corrections are authoritative and override automatic assessment.</li>
           <li>Offline events with ambiguous timing require review before they count.</li>
           <li>NFC gate tap gives provisional class presence only; it is not biometric confirmation.</li>
           <li>Exit after school closing is state-based on the student's current presence, not alternating taps.</li>
         </ul>
       </div>
+      <fieldset disabled={ro} className="panel space-y-3 p-5">
+        <legend className="eyebrow px-1">Automatic 10:00 attendance closure</legend>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1 !w-auto" checked={draft.automaticClosureEnabled ?? false}
+            aria-label="Enable automatic attendance closure" onChange={e => {
+              setDraft({ ...draft, automaticClosureEnabled: e.target.checked,
+                ...(e.target.checked ? { absenceAssessment: '10:00', rules: { ...draft.rules, absenceReview: true } } : {}) });
+              setSaved(false);
+            }} />
+          <span>Enable automatic student and teacher absences on eligible school days.</span>
+        </label>
+        <p className="text-xs">Before enabling, review the academic calendar, operating days, approved leave below, and terminal signing support. Late NFC/biometric attempts cannot clear an automatic absence. Offline pre-cutoff entries need authenticated event signatures. Existing delivery controls and consent still apply. Once configured, no daily button click is required.</p>
+      </fieldset>
 
       <fieldset disabled={ro} className="panel min-w-0 space-y-3 p-5">
         <legend className="eyebrow px-1">Closing times and missing tag-out review</legend>
@@ -185,7 +208,7 @@ export function SchoolAttendanceSchedulePanel({ schoolId, canEdit }: { schoolId:
         <legend className="eyebrow px-1">Calendar and times</legend>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Timezone"><input value={draft.timezone} onChange={e => set('timezone', e.target.value)} placeholder="Africa/Lagos" /></Field>
-          {TIMES.filter(([key]) => !CLOSING_KEYS.has(key)).map(([k, label]) => <Field key={k} label={label}><input type="time" step={60} aria-label={label} value={String(draft[k]).slice(0, 5)} onChange={e => set(k, e.target.value as never)} /></Field>)}
+          {TIMES.filter(([key]) => !CLOSING_KEYS.has(key)).map(([k, label]) => <Field key={k} label={label}><input type="time" step={60} aria-label={label} disabled={k === 'absenceAssessment' && draft.automaticClosureEnabled} value={String(draft[k]).slice(0, 5)} onChange={e => set(k, e.target.value as never)} /></Field>)}
           <Field label="Duplicate tap window (seconds)"><input type="number" min={5} max={600} value={draft.duplicateSeconds} onChange={e => set('duplicateSeconds', Number(e.target.value))} /></Field>
           <Field label="Offline event limit (hours)"><input type="number" min={1} max={8784} value={draft.offlineMaxHours} onChange={e => set('offlineMaxHours', Number(e.target.value))} /></Field>
         </div>
@@ -243,6 +266,21 @@ export function SchoolAttendanceSchedulePanel({ schoolId, canEdit }: { schoolId:
         <Button variant="outline" disabled={ro} onClick={() => set('exemptions', [...draft.exemptions, { studentId: 0, from: '', to: '', reason: '' }])}><Plus size={14} />Add exemption</Button>
       </fieldset>
 
+      <fieldset disabled={ro} className="panel space-y-3 p-5">
+        <legend className="eyebrow px-1">Approved teacher leave and non-working days</legend>
+        <p className="text-xs">Each date range excludes the teacher from automatic absence. Changes require a reason and are retained in the schedule audit.</p>
+        {(draft.staffExemptions ?? []).map((x, i) => {
+          const upd = (patch: Partial<typeof x>) => set('staffExemptions', (draft.staffExemptions ?? []).map((v, j) => j === i ? { ...v, ...patch } : v));
+          return <div key={i} className="grid min-w-0 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[7rem_9rem_9rem_minmax(0,1fr)_auto]">
+            <Field label="Teacher employee ID"><input type="number" min={1} value={x.employeeId || ''} onChange={e => upd({ employeeId: Number(e.target.value) })} /></Field>
+            <Field label="Leave / non-working from"><input type="date" value={x.from} onChange={e => upd({ from: e.target.value })} /></Field>
+            <Field label="Leave / non-working to"><input type="date" value={x.to} onChange={e => upd({ to: e.target.value })} /></Field>
+            <Field label="Approved exception reason"><input minLength={3} value={x.reason} onChange={e => upd({ reason: e.target.value })} /></Field>
+            <button type="button" aria-label={`Remove staff exception ${i + 1}`} className="grid h-10 w-10 place-items-center rounded-lg border" onClick={() => set('staffExemptions', (draft.staffExemptions ?? []).filter((_, j) => j !== i))}><Trash2 size={15} /></button>
+          </div>;
+        })}
+        <Button variant="outline" disabled={ro} onClick={() => set('staffExemptions', [...(draft.staffExemptions ?? []), { employeeId: 0, from: '', to: '', reason: '' }])}><Plus size={14} />Add teacher exception</Button>
+      </fieldset>
       {!ro && (
         <div className="panel space-y-3 p-5">
           <Field label="Reason for change (required)"><textarea value={reason} minLength={3} maxLength={500} onChange={e => { setReason(e.target.value); setSaved(false); }} placeholder="Why is this schedule changing?" /></Field>
@@ -258,8 +296,8 @@ export function SchoolAttendanceSchedulePanel({ schoolId, canEdit }: { schoolId:
 
       {!ro && (
         <div className="panel space-y-3 p-5">
-          <h3 className="text-sm font-bold">Run absence review</h3>
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">Creates review items for students with no attendance record today. It does not mark anyone physically absent.</p>
+          <h3 className="text-sm font-bold">Assess current attendance</h3>
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">Optional retry of the automatic process. Enabled closure records absences after 10:00; otherwise this creates review items only. The scheduler runs independently.</p>
           <div className="flex flex-wrap gap-3">
             <Button variant="outline" disabled={assess.isPending || dirty} onClick={() => runAssess(0)} testId="button-run-assessment">{assess.isPending ? 'Reviewing…' : 'Run review'}</Button>
             {cursor != null && <Button variant="outline" disabled={assess.isPending} onClick={() => runAssess(cursor)} testId="button-continue-assessment">Continue next batch</Button>}

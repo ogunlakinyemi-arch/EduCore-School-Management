@@ -28,6 +28,10 @@ import { readAttendanceSchedule, schoolClock, decideGateTransition, attendanceDa
 import { schoolLocalTimeInstant } from "../services/attendance-schedule";
 import { terminalDirectionSql, type TerminalDirection } from "../lib/terminal-contract";
 import { createAttendanceScheduleRouter } from "./attendance-schedule";
+import attendanceClosureRouter from "./attendance-closure";
+import type { AttendanceAbsenceNotice } from "../services/attendance-automatic-absence";
+import { attendanceProofPayload, verifyAttendanceProof, checkAttendanceCutoff,
+  reconcileCutoffFromOffline, effectiveAttendanceStatusSql } from "../services/attendance-cutoff-security";
 
 const router = Router();
 const run = (handler: (req: Request, res: Response) => Promise<void>) =>
@@ -232,7 +236,7 @@ export async function queueStudentAttendanceCommunication(
 
 export async function queueTeacherAttendanceCommunication(
   client: CommunicationQueryClient,
-  input: AttendanceNoticeInput,
+  input: AttendanceAbsenceNotice,
 ): Promise<void> {
   const admins = await client.query<{ userId: number | string }>(
     `SELECT DISTINCT m.user_id AS "userId"
@@ -254,10 +258,10 @@ export async function queueTeacherAttendanceCommunication(
 
 export async function queueAttendanceCutoffCommunication(
   client: CommunicationQueryClient,
-  input: AttendanceNoticeInput & { employeeId?: number },
+  input: AttendanceAbsenceNotice,
 ): Promise<void> {
   if (input.employeeId != null) return queueTeacherAttendanceCommunication(client, input);
-  if (input.studentId != null) return queueStudentAttendanceCommunication(client, input);
+  if (input.studentId != null) return queueStudentAttendanceCommunication(client, { ...input, studentId: input.studentId });
 }
 
 export async function queueStudentAbsenceCommunication(
@@ -621,6 +625,20 @@ export async function handleDeviceAttendance(req: Request, res: Response, option
    if (delayed && !idempotencyKey) throw new AuthError(400, "Offline scans require a stable idempotencyKey");
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
      [`attendance-state:${device.schoolId}:${studentId}:${eventDate}`]);
+   const proofPayload = attendanceProofPayload({
+     schoolId: device.schoolId, deviceId: device.deviceId, studentId, eventType, method, occurredAt,
+     eventKey: String(idempotencyKey ?? ""),
+   });
+   const trustedOfflineProof = Boolean(idempotencyKey) && verifyAttendanceProof(
+     proofPayload, req.header("X-Attendance-Signature"), req.header("X-Device-Credential"));
+   const cutoffAt = schoolLocalTimeInstant(eventDate, "10:00", schedule.timezone);
+   if (schedule.automaticClosureEnabled && validationNow > cutoffAt.getTime() &&
+       occurredAt.getTime() <= cutoffAt.getTime() && !trustedOfflineProof)
+     throw new AuthError(409, "A signed pre-cutoff device event is required after attendance closure; contact the School Admin for review.",
+       "ATTENDANCE_CUTOFF_OFFLINE_PROOF_REQUIRED");
+   const reconciledAbsenceId = await checkAttendanceCutoff(client, {
+     schoolId: device.schoolId, studentId, date: eventDate, occurredAt, eventType, trustedOfflineProof,
+   });
    let attendanceStatus = "PRESENT";
    if (["SCHOOL_ENTRY","SCHOOL_EXIT","SCHOOL_AUTO"].includes(eventType)) {
      const configured = options.mode ?? (await client.query(terminalDirectionSql,
@@ -679,6 +697,10 @@ export async function handleDeviceAttendance(req: Request, res: Response, option
        eventDate, occurredAt.toISOString(), dedupeKey, attendanceStatus],
    );
    if (!result.rows[0]) { await transaction("ROLLBACK"); res.status(409).json({ error: "Duplicate event" }); return; }
+   if (reconciledAbsenceId !== null) await reconcileCutoffFromOffline(client, {
+     schoolId: device.schoolId, absenceId: reconciledAbsenceId,
+     evidenceEventId: Number(result.rows[0].id), deviceId: device.deviceId,
+   });
     currentStudent = await client.query(
       currentNfcStudentRecordQuery,
       [device.schoolId, studentId],
@@ -718,7 +740,8 @@ export async function handleDeviceAttendance(req: Request, res: Response, option
   }
 }
 const processDeviceAttendance = run(handleDeviceAttendance);
-router.use(createAttendanceScheduleRouter(queueStudentAttendanceCommunication));
+router.use(attendanceClosureRouter);
+router.use(createAttendanceScheduleRouter(queueAttendanceCutoffCommunication));
 router.post("/device/attendance/events", processDeviceAttendance);
 router.post("/biometric/events", (req, res, next) => {
   req.body = { ...req.body, identificationMethod: "FINGERPRINT" };
@@ -771,13 +794,13 @@ router.get("/school/attendance/events", requireAuthentication(), run(async (req,
     values.push(end);
   }
   for (const key of ["eventType", "status", "identificationMethod"] as const) {
-    if (req.query[key]) { const column = key === "status" ? "attendance_status" : key === "eventType" ? "event_type" : "identification_method"; conditions.push(`e.${column}=$${values.length + 1}`); values.push(String(req.query[key]).toUpperCase()); }
+    if (req.query[key]) { const column = key === "status" ? effectiveAttendanceStatusSql("e") : key === "eventType" ? "e.event_type" : "e.identification_method"; conditions.push(`${column}=$${values.length + 1}`); values.push(String(req.query[key]).toUpperCase()); }
   }
   const result = await pool.query(
     `SELECT e.id,e.school_id AS "schoolId",e.student_id AS "studentId",e.employee_id AS "employeeId",
       e.device_id AS "deviceId",${eventClass} AS "classId",${eventSection} AS "section",
       e.event_type AS "eventType",e.identification_method AS "identificationMethod",
-      e.attendance_status AS status,e.result,e.occurred_at AS "occurredAt",e.created_at AS "createdAt",
+      ${effectiveAttendanceStatusSql("e")} AS status,e.result,e.occurred_at AS "occurredAt",e.created_at AS "createdAt",
       ${attendanceCardUidSql("e")} AS "cardUid"
      FROM attendance_events e WHERE ${conditions.join(" AND ")} ORDER BY e.occurred_at DESC LIMIT 500`, values,
   );
@@ -790,9 +813,13 @@ router.get("/school/attendance/today", requireAuthentication(), run(async (req, 
    if (getUserContext(req).roles.some(x => x.role === "TEACHER")) throw new AuthError(403, "Teachers may not view school-wide attendance");
   const date = String(req.query.date ?? new Date().toISOString().slice(0, 10));
   const r = await pool.query(
-    `WITH gate AS (
+    `WITH effective_events AS (
+      SELECT e.*,${effectiveAttendanceStatusSql("e")} AS effective_status FROM attendance_events e
+      WHERE e.school_id=$1 AND e.event_date=$2 AND e.result='ACCEPTED'
+    ), gate AS (
       SELECT DISTINCT ON (student_id) student_id,event_type FROM attendance_events
        WHERE school_id=$1 AND event_date=$2 AND student_id IS NOT NULL
+         AND result='ACCEPTED' AND identification_method<>'AUTOMATIC_CUTOFF'
          AND event_type IN ('SCHOOL_ENTRY','SCHOOL_EXIT')
          AND (event_type='SCHOOL_EXIT' OR attendance_status IN ('PRESENT','LATE'))
        ORDER BY student_id,occurred_at DESC,id DESC
@@ -801,14 +828,12 @@ router.get("/school/attendance/today", requireAuthentication(), run(async (req, 
         COUNT(DISTINCT student_id) FILTER(WHERE event_type='SCHOOL_EXIT')::int exits,
         COUNT(DISTINCT student_id) FILTER(WHERE event_type='SCHOOL_ENTRY' AND attendance_status='LATE')::int late
       FROM attendance_events WHERE school_id=$1 AND event_date=$2
+        AND result='ACCEPTED' AND identification_method<>'AUTOMATIC_CUTOFF'
     )
     SELECT counts.entries,counts.exits, (SELECT COUNT(*)::int FROM gate WHERE event_type='SCHOOL_ENTRY') AS present,
-      (SELECT COUNT(*)::int FROM (
-        SELECT DISTINCT ON (student_id) attendance_status
-        FROM attendance_events WHERE school_id=$1 AND event_date=$2 AND student_id IS NOT NULL
-          AND event_type='CLASSROOM_ENTRY' AND result='ACCEPTED'
-        ORDER BY student_id,occurred_at DESC,id DESC
-      ) recorded_class WHERE attendance_status='ABSENT') AS absent,
+      (SELECT COUNT(DISTINCT student_id)::int FROM effective_events
+        WHERE student_id IS NOT NULL AND effective_status='ABSENT'
+          AND (event_type='CLASSROOM_ENTRY' OR identification_method='AUTOMATIC_CUTOFF')) AS absent,
       counts.late,
       (SELECT COUNT(*)::int FROM attendance_discrepancies d
         LEFT JOIN attendance_events e ON e.id=d.attendance_event_id AND e.school_id=d.school_id
@@ -828,7 +853,7 @@ router.get("/school/attendance/students/:studentId", requireAuthentication(), ru
        AND ${teacherStudentScope("st", "$1")}`,[ctx.user.id,schoolId,studentId]);
      if(!assigned.rows[0]) throw new AuthError(404,"Student not found");
    }
-  const r=await pool.query(`SELECT e.id,e.school_id AS "schoolId",e.student_id AS "studentId",e.device_id AS "deviceId",e.event_type AS "eventType",e.identification_method AS "identificationMethod",e.occurred_at AS "occurredAt",e.attendance_status AS status,e.result,e.created_at AS "createdAt",${attendanceCardUidSql("e")} AS "cardUid" FROM attendance_events e WHERE e.school_id=$1 AND e.student_id=$2
+  const r=await pool.query(`SELECT e.id,e.school_id AS "schoolId",e.student_id AS "studentId",e.device_id AS "deviceId",e.event_type AS "eventType",e.identification_method AS "identificationMethod",e.occurred_at AS "occurredAt",${effectiveAttendanceStatusSql("e")} AS status,e.result,e.created_at AS "createdAt",${attendanceCardUidSql("e")} AS "cardUid" FROM attendance_events e WHERE e.school_id=$1 AND e.student_id=$2
     ${teacherScoped(ctx, schoolId) ? `AND EXISTS (SELECT 1 FROM students st WHERE st.id=e.student_id
       AND st.school_id=e.school_id AND ${teacherStudentScope("st","$3")})` : ""}
     ORDER BY e.occurred_at DESC LIMIT 500`,teacherScoped(ctx,schoolId)?[schoolId,studentId,ctx.user.id]:[schoolId,studentId]); res.json(r.rows);
@@ -848,7 +873,7 @@ router.get("/school/attendance/classes/:classId", requireAuthentication(), run(a
     new Date(date).toISOString().slice(0,10)!==date) throw new AuthError(400,"A valid school day is required");
   const r=await pool.query(`SELECT e.id,e.school_id AS "schoolId",e.student_id AS "studentId",e.device_id AS "deviceId",
     e.event_type AS "eventType",e.identification_method AS "identificationMethod",e.occurred_at AS "occurredAt",
-    e.attendance_status AS status,e.result,e.created_at AS "createdAt" FROM attendance_events e
+    ${effectiveAttendanceStatusSql("e")} AS status,e.result,e.created_at AS "createdAt" FROM attendance_events e
     WHERE e.school_id=$1 AND e.school_class_id=$2 AND e.event_date=$3
     ${restrictedTeacher ? `AND EXISTS (SELECT 1 FROM students st WHERE st.school_id=e.school_id
       AND st.id=e.student_id AND ${teacherStudentScope("st", "$4", "$2")})` : ""}
@@ -904,6 +929,14 @@ router.post("/school/attendance/manual", requireAuthentication(), run(async (req
    const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const { schedule: manualSchedule } = await readAttendanceSchedule(client, schoolId);
+    const manualDate = schoolClock(occurred, manualSchedule.timezone).date;
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      [`attendance-state:${schoolId}:${studentId ?? employeeId}:${manualDate}`]);
+    await checkAttendanceCutoff(client, {
+      schoolId, ...(studentId !== null ? { studentId } : { employeeId: employeeId! }),
+      date: manualDate, occurredAt: occurred, eventType, trustedOfflineProof: false,
+    });
     const result = await client.query(
       `INSERT INTO attendance_events
         (school_id,student_id,employee_id,identification_method,event_type,result,attendance_status,event_date,occurred_at,reason,actor_user_id,dedupe_key,section_snapshot)
@@ -917,7 +950,7 @@ router.post("/school/attendance/manual", requireAuthentication(), run(async (req
        RETURNING id,school_id AS "schoolId",student_id AS "studentId",employee_id AS "employeeId",
          school_class_id AS "schoolClassId",device_id AS "deviceId",event_type AS "eventType",identification_method AS "identificationMethod",
          occurred_at AS "occurredAt",attendance_status AS status,result,created_at AS "createdAt"`,
-      [schoolId, studentId, employeeId, eventType, attendanceStatus, occurred.toISOString().slice(0, 10),
+      [schoolId, studentId, employeeId, eventType, attendanceStatus, manualDate,
          occurred.toISOString(), reason, context.user.id,
          `manual:v2:${createHash("sha256").update(JSON.stringify([
            schoolId, studentId, employeeId, eventType, attendanceStatus,
@@ -943,7 +976,7 @@ router.post("/school/attendance/manual", requireAuthentication(), run(async (req
          () => queueStudentAbsenceCommunication(client, result.rows[0]),
          { schoolId, eventType: "STUDENT_LATENESS" });
      }
-     await reconcileMissingClass(schoolId, occurred.toISOString().slice(0, 10), client);
+     await reconcileMissingClass(schoolId, manualDate, client);
     await client.query(
       `INSERT INTO audit_logs("user",role,actor_user_id,clerk_user_id,school_id,action,module,record_id,event_type,result)
        VALUES($1,$2,$3,$4,$5,'Created manual attendance','Attendance',$6,'ATTENDANCE_MANUALLY_CREATED','SUCCESS')`,
@@ -1033,12 +1066,16 @@ router.post("/school/attendance/:eventId/correct", requireAuthentication(), run(
   try {
     await client.query("BEGIN");
     const original = await client.query(
-      `SELECT id,school_id,attendance_status FROM attendance_events WHERE id=$1 FOR UPDATE`,
+      `SELECT e.id,e.school_id,e.student_id,e.employee_id,e.event_date,
+        e.identification_method,${effectiveAttendanceStatusSql("e")} AS attendance_status
+        FROM attendance_events e WHERE e.id=$1 FOR UPDATE`,
       [eventId],
     );
     if (!original.rows[0]) throw new AuthError(404, "Attendance event not found");
     const schoolId = original.rows[0].school_id;
     const context = assertSchoolOperationalAccess(req, schoolId, ["SCHOOL_ADMIN"]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      [`attendance-state:${schoolId}:${original.rows[0].student_id ?? original.rows[0].employee_id}:${original.rows[0].event_date}`]);
     const correction = await client.query(
       `INSERT INTO attendance_corrections(school_id,attendance_event_id,original_value,corrected_value,reason,actor_user_id)
        VALUES($1,$2,$3::jsonb,$4::jsonb,$5,$6)
@@ -1046,13 +1083,26 @@ router.post("/school/attendance/:eventId/correct", requireAuthentication(), run(
       [schoolId, eventId, JSON.stringify({ status: original.rows[0].attendance_status }),
         JSON.stringify({ status }), reason, context.user.id],
     );
-    const updated = await client.query(
+    const automatic = original.rows[0].identification_method === "AUTOMATIC_CUTOFF";
+    const updated = automatic ? await client.query(
+      `SELECT e.id,e.school_id AS "schoolId",e.student_id AS "studentId",e.employee_id AS "employeeId",
+        e.school_class_id AS "schoolClassId",e.device_id AS "deviceId",e.event_type AS "eventType",
+        e.identification_method AS "identificationMethod",e.occurred_at AS "occurredAt",
+        $2::text AS status,e.result,e.created_at AS "createdAt"
+       FROM attendance_events e WHERE e.id=$1 AND e.school_id=$3`, [eventId, status, schoolId],
+    ) : await client.query(
       `UPDATE attendance_events SET attendance_status=$1 WHERE id=$2
        RETURNING id,school_id AS "schoolId",student_id AS "studentId",school_class_id AS "schoolClassId",employee_id AS "employeeId",
          device_id AS "deviceId",event_type AS "eventType",identification_method AS "identificationMethod",
          occurred_at AS "occurredAt",attendance_status AS status,result,created_at AS "createdAt"`,
       [status, eventId],
     );
+    if (automatic) await client.query(`UPDATE communication_deliveries d SET status='CANCELLED',
+      error_code='ATTENDANCE_ADMIN_CORRECTED',last_error='School Admin corrected the automatic absence',
+      updated_at=NOW() FROM communication_notifications n
+      WHERE n.id=d.notification_id AND n.school_id=$1 AND n.event_key=$2
+        AND d.status IN ('QUEUED','FAILED') AND d.provider_message_id IS NULL
+        AND d.provider_acknowledged_at IS NULL`, [schoolId, `attendance:${schoolId}:${eventId}:ABSENT`]);
      if (updated.rows[0]?.studentId != null) {
        await queueAttendanceCommunicationBestEffort(
          client,

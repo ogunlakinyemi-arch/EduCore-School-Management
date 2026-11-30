@@ -14,6 +14,7 @@ import {
   StatusPill, TenantPicker, useTenant, cx, time,
 } from '@/components/shared';
 import { SchoolAttendanceSchedulePanel } from '@/components/school-attendance-schedule';
+import { AttendanceClosureSummary } from '@/components/attendance-closure-summary';
 import { Link } from 'wouter';
 import { SchoolDocumentHeader, SchoolDocumentPrintButton, useSchoolDocumentBranding } from '@/components/school-document';
 
@@ -77,6 +78,7 @@ export function AttendancePage() {
         Teacher and other staff gate records remain available in Employee NFC attendance; no biometric hardware is claimed.</div>
       {today.isError ? <ErrorState retry={() => today.refetch()} /> : (
         <>
+          {(isSchoolAdmin || isPlatformOwner) && <AttendanceClosureSummary schoolId={schoolId} date={date} />}
           <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Metric label="School entries" value={summary?.entries ?? summary?.schoolEntries ?? 'Not available'} detail="Selected day" icon={ClipboardCheck} accent />
             <Metric label="School exits" value={summary?.exits ?? summary?.schoolExits ?? 'Not available'} detail="Selected day" icon={Activity} />
@@ -208,7 +210,7 @@ function AttendancePrintDocument({
 function AttendanceTable({ rows, discrepancy, canCorrect, loading, onCorrect, onResolve }: { rows: any[]; discrepancy: boolean; canCorrect: boolean; loading: boolean; onCorrect: (row: any) => void; onResolve: (row: any) => void }) {
   if (loading) return <div className="p-8 text-sm text-[hsl(var(--muted-foreground))]">Loading attendance records…</div>;
   if (!rows.length) return <EmptyState icon={ClipboardCheck} title={discrepancy ? 'No discrepancies found' : 'No attendance events found'} description="Try another date or filter. Values are sourced from recorded attendance only." />;
-  return <div className="divide-y divide-[hsl(var(--border)/.6)]">{rows.map((row: any, index) => <div key={row.id ?? index} className="grid gap-2 px-5 py-4 md:grid-cols-[1.3fr_1fr_1fr_1fr_auto] md:items-center md:px-6"><div><div className="font-semibold">{row.studentId != null ? `Student ${row.studentName || row.studentId}` : row.employeeId != null ? `Staff ${row.employeeName || row.employeeId}` : 'Attendance record'}</div><div className="text-xs text-[hsl(var(--muted-foreground))]">{row.eventType || row.kind || 'Reconciliation discrepancy'}</div>{!discrepancy && <div className="font-mono text-[11px] text-[hsl(var(--muted-foreground))]" data-testid={`card-uid-${row.id ?? index}`}>Card UID at event: {row.cardUid || 'Not available'}</div>}</div><div className="text-sm">{time(row.occurredAt || row.detectedAt || row.createdAt)}</div><div><StatusPill value={row.status || 'UNKNOWN'} /></div><div className="text-xs text-[hsl(var(--muted-foreground))]">{row.identificationMethod || row.note || '—'}</div><div className="flex justify-end gap-2">{!discrepancy && canCorrect && <Button variant="outline" onClick={() => onCorrect(row)}>Correct</Button>}{discrepancy && canCorrect && <Button variant="outline" onClick={() => onResolve(row)}>Review</Button>}</div></div>)}</div>;
+  return <div className="divide-y divide-[hsl(var(--border)/.6)]">{rows.map((row: any, index) => <div key={row.id ?? index} className="grid gap-2 px-5 py-4 md:grid-cols-[1.3fr_1fr_1fr_1fr_auto] md:items-center md:px-6"><div><div className="font-semibold">{row.studentId != null ? `Student ${row.studentName || row.studentId}` : row.employeeId != null ? `Staff ${row.employeeName || row.employeeId}` : 'Attendance record'}</div><div className="text-xs text-[hsl(var(--muted-foreground))]">{row.eventType || row.kind || 'Reconciliation discrepancy'}</div>{!discrepancy && <div className="font-mono text-[11px] text-[hsl(var(--muted-foreground))]" data-testid={`card-uid-${row.id ?? index}`}>Card UID at event: {row.cardUid || 'Not available'}</div>}</div><div className="text-sm">{time(row.occurredAt || row.detectedAt || row.createdAt)}</div><div><StatusPill value={row.status || 'UNKNOWN'} /></div><div className="text-xs text-[hsl(var(--muted-foreground))]">{row.identificationMethod === 'AUTOMATIC_CUTOFF' ? 'Automatic 10:00 cutoff · original decision retained' : row.identificationMethod || row.note || '—'}</div><div className="flex justify-end gap-2">{!discrepancy && canCorrect && <Button variant="outline" onClick={() => onCorrect(row)}>Correct</Button>}{discrepancy && canCorrect && <Button variant="outline" onClick={() => onResolve(row)}>Review</Button>}</div></div>)}</div>;
 }
 
 function ManualForm({ schoolId, onDone, onCancel }: { schoolId: number; onDone: () => void; onCancel: () => void }) {

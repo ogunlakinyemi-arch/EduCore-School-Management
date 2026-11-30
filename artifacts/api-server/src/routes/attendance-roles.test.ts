@@ -67,15 +67,22 @@ const poolMock = vi.hoisted(() => {
       if(sql.includes("FROM student_nfc_replacement_requests")) return result([]);
       if (sql.includes("FROM school_subscription_manual_locks")) return result([]);
       if (["BEGIN", "COMMIT", "ROLLBACK"].includes(sql)) return result();
+      if (sql.includes("pg_advisory")) return result();
+      if (sql.includes('SELECT metadata,"timestamp" AS "effectiveAt" FROM audit_logs')) return result();
+      if (sql.includes("e.student_id IS NOT DISTINCT FROM $2")) {
+        return result(state.events.filter(e => e.school_id === values[0] && e.student_id === values[1] &&
+          e.identification_method === "AUTOMATIC_CUTOFF" && e.event_date === values[3])
+          .map(e => ({ id: e.id, status: e.attendance_status, cutoffAt: e.occurred_at })));
+      }
       if (/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT)/.test(sql)) return result();
       if (sql.includes('SELECT recipient_user_id AS "recipientUserId"')) {
         return result([{recipientUserId: 91, recipientRole: "PARENT"}]);
       }
       if (sql.startsWith("WITH missing AS")) return result();
-      if (sql.includes("SELECT id,school_id,attendance_status FROM attendance_events")) {
+      if (sql.includes("FROM attendance_events e WHERE e.id=$1 FOR UPDATE")) {
         const id = Number(values[0]);
         const event = state.events.find(e => e.id === id);
-        return result(event ? [{ id: event.id, school_id: event.school_id, attendance_status: event.attendance_status }] : []);
+        return result(event ? [{ ...event, attendance_status: event.attendance_status }] : []);
       }
       if (sql.includes("INSERT INTO attendance_events")) {
         const prior = state.events.find(event => event.school_id === Number(values[0]) && event.dedupeKey === values[9]);
@@ -85,6 +92,11 @@ const poolMock = vi.hoisted(() => {
         state.events.push(event);
         return result([event]);
       }
+      if (sql.includes("$2::text AS status") && sql.includes("FROM attendance_events e WHERE e.id=$1")) {
+        const event = state.events.find(e => e.id === values[0] && e.school_id === values[2]);
+        return result(event ? [{ ...event, status: values[1] }] : []);
+      }
+      if (sql.includes("UPDATE communication_deliveries")) return result();
       if (sql.includes("UPDATE attendance_events SET attendance_status")) {
         const event = state.events.find(e => e.id === Number(values[1]));
         if (event) { event.attendance_status = values[0]; event.status = values[0]; }
@@ -103,6 +115,11 @@ const poolMock = vi.hoisted(() => {
 });
 
 vi.mock("@workspace/db", () => ({ pool: poolMock }));
+// This suite verifies role/tenant authority, not the independent subscription calendar.
+vi.mock("../services/subscription-enforcement", async importOriginal => ({
+  ...await importOriginal<typeof import("../services/subscription-enforcement")>(),
+  assertSubscriptionAccess: vi.fn(async () => {}),
+}));
 vi.mock("../services/communication-service", () => ({
   queueCommunicationNotification: vi.fn(async (_client: unknown, input: Record<string, any>) => {
     if (!state.queued.some(item => item.recipientUserId === input.recipientUserId && item.eventKey === input.eventKey)) state.queued.push(input);
@@ -195,7 +212,7 @@ describe("Phase 5 attendance route role matrix", () => {
     expect(sql).toContain("COALESCE(e.section_snapshot");
     expect(sql).toContain("a.created_at<=e.occurred_at");
     expect(sql).toContain("a.school_id=e.school_id");
-    expect(sql).toContain("e.attendance_status=$");
+    expect(sql).toContain("e.attendance_status)=$");
     expect(values).toEqual([1, 11, 3, "Emerald", new Date("2025-02-03T00:00:00.000Z"),
       new Date("2025-02-04T00:00:00.000Z"), "PRESENT"]);
     expect((await call(filter.replace("schoolId=1", "schoolId=2"), "SCHOOL_ADMIN")).status).toBe(404);
@@ -251,7 +268,7 @@ describe("Phase 5 attendance route role matrix", () => {
   it.each(["ABSENT", "LATE", "PRESENT"])("queues parent Email from the real manual classroom workflow without duplicate retries (%s)", async status => {
     const body = {schoolId:1, studentId:11, eventType:"CLASSROOM_ENTRY", occurredAt:"2025-02-03T08:30:00Z", status, reason:"Recorded classroom attendance"};
     const first = await call("/school/attendance/manual", "SCHOOL_ADMIN", "POST", body);
-    expect(first.status).toBe(201);
+    expect(first.status, await first.clone().text()).toBe(201);
     const firstEvent = await first.json() as {id:number};
     const retry = await call("/school/attendance/manual", "SCHOOL_ADMIN", "POST", body);
     expect(retry.status).toBe(201);
@@ -286,6 +303,34 @@ describe("Phase 5 attendance route role matrix", () => {
     for (const role of ["TEACHER", "ACCOUNTANT", "PARENT", "STUDENT", "STAFF", "PARTNER"]) {
       expect([403, 404]).toContain((await call("/school/attendance/101/correct", role, "POST", { status: "PRESENT", reason: "Denied correction" })).status);
     }
+  });
+  it("keeps original automatic absence unchanged while an authorized Admin records a reasoned correction", async () => {
+    state.events.push({ ...state.events[0], id: 303, identification_method: "AUTOMATIC_CUTOFF",
+      identificationMethod: "AUTOMATIC_CUTOFF", attendance_status: "ABSENT", status: "ABSENT",
+      occurred_at: "2025-02-03T09:00:00Z" });
+    for (const role of ["TEACHER", "PARENT", "STUDENT", "STAFF", "PLATFORM_OWNER"]) {
+      expect((await call("/school/attendance/303/correct", role, "POST",
+        { status: "PRESENT", reason: "Attempt correction" })).status).toBe(404);
+    }
+    const response = await call("/school/attendance/303/correct", "SCHOOL_ADMIN", "POST",
+      { status: "PRESENT", reason: "Verified exceptional attendance" });
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "PRESENT", identificationMethod: "AUTOMATIC_CUTOFF" });
+    expect(state.events.find(e => e.id === 303)?.attendance_status).toBe("ABSENT");
+    expect(state.corrections[0]?.slice(0, 6)).toEqual([1, 303, JSON.stringify({ status: "ABSENT" }),
+      JSON.stringify({ status: "PRESENT" }), "Verified exceptional attendance", 10]);
+    expect(poolMock.client.query.mock.calls.some(([s]) => s.includes("UPDATE attendance_events SET"))).toBe(false);
+  });
+  it("does not allow a new manual event to bypass a closed automatic absence", async () => {
+    state.events.push({ ...state.events[0], id: 303, identification_method: "AUTOMATIC_CUTOFF",
+      identificationMethod: "AUTOMATIC_CUTOFF", attendance_status: "ABSENT", status: "ABSENT",
+      occurred_at: "2025-02-03T09:00:00Z" });
+    for (const role of ["STAFF", "SCHOOL_ADMIN"]) {
+      expect((await call("/school/attendance/manual", role, "POST", { schoolId: 1, studentId: 11,
+        eventType: "SCHOOL_ENTRY", status: "PRESENT", occurredAt: "2025-02-03T09:30:00Z",
+        reason: "Must use correction instead" })).status).toBe(409);
+    }
+    expect(poolMock.client.query.mock.calls.some(([s]) => s.includes("INSERT INTO attendance_events"))).toBe(false);
   });
 
   it("protects identification policy, biometric enrollment, and NFC history by role and tenant", async () => {

@@ -11,4 +11,7 @@ export type AssessSchoolAttendance200 = {
   reviewed: number;
   created: number;
   nextAfterStudentId: number | null;
+  nextAfterEmployeeId?: number | null;
+  automaticallyAbsentStudents?: number;
+  automaticallyAbsentTeachers?: number;
 };

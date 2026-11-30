@@ -102,6 +102,7 @@ beforeEach(() => {
       Object.assign(fixture, structuredClone(snapshot)); return result([]);
     }
     if (["BEGIN", "COMMIT", "ROLLBACK", "RELEASE SAVEPOINT terminal_attendance"].includes(sql) || sql.includes("pg_advisory")) return result([]);
+    if (sql.includes("e.student_id IS NOT DISTINCT FROM $2")) return result([]);
     if (sql.includes("FROM device_credentials c")) {
       return result(fixture.credentials && values[0] === "terminal" ? [{
         credentialId: 1, deviceId: 100, schoolId: 10, deviceStatus: "ACTIVE",

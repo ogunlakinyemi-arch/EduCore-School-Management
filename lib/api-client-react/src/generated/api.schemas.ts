@@ -14707,6 +14707,14 @@ export type SchoolAttendanceScheduleExemptionsItem = {
   reason: string;
 };
 
+export type SchoolAttendanceScheduleStaffExemptionsItem = {
+  /** @minimum 1 */
+  employeeId: number;
+  from: string;
+  to: string;
+  reason: string;
+};
+
 export type SchoolAttendanceScheduleRules = {
   entryEnabled: boolean;
   exitEnabled: boolean;
@@ -14722,6 +14730,8 @@ export type SchoolAttendanceScheduleRules = {
 };
 
 export interface SchoolAttendanceSchedule {
+  /** Explicit setup approval; legacy schedules stay review-only until enabled with reviewed leave, calendar and offline signing support. */
+  automaticClosureEnabled?: boolean;
   timezone: string;
   /**
      * @items.minimum 1
@@ -14752,7 +14762,63 @@ export interface SchoolAttendanceSchedule {
   offlineMaxHours: number;
   closures: SchoolAttendanceScheduleClosuresItem[];
   exemptions: SchoolAttendanceScheduleExemptionsItem[];
+  staffExemptions?: SchoolAttendanceScheduleStaffExemptionsItem[];
   rules: SchoolAttendanceScheduleRules;
+}
+
+export interface AttendanceScheduleUpdate {
+  /** @minimum 0 */
+  revision: number;
+  schedule: SchoolAttendanceSchedule;
+  /**
+     * @minLength 3
+     * @maxLength 500
+     */
+  reason: string;
+}
+
+export interface AttendanceAssessmentInput {
+  /** @minimum 0 */
+  afterStudentId?: number;
+  /** @minimum 0 */
+  afterEmployeeId?: number;
+}
+
+export interface AttendanceClosureDelivery {
+  channel: string;
+  status: string;
+  reason: string;
+  /** @minimum 0 */
+  count: number;
+}
+
+export interface AttendanceClosureSummary {
+  schoolId: number;
+  date: string;
+  timezone: string;
+  cutoffAt: string;
+  revision: number;
+  enabled: boolean;
+  eligibleSchoolDay: boolean;
+  /** @nullable */
+  closedAt: string | null;
+  /** @minimum 0 */
+  expectedStudents: number;
+  /** @minimum 0 */
+  expectedTeachers: number;
+  /** @minimum 0 */
+  presentStudents: number;
+  /** @minimum 0 */
+  presentTeachers: number;
+  /** @minimum 0 */
+  automaticallyAbsentStudents: number;
+  /** @minimum 0 */
+  automaticallyAbsentTeachers: number;
+  /** @minimum 0 */
+  corrections: number;
+  /** @minimum 0 */
+  offlineReconciliations: number;
+  deliveries: AttendanceClosureDelivery[];
 }
 
 export interface SchoolAttendanceScheduleView {
@@ -25367,17 +25433,6 @@ export type UpdateSchoolAttendanceScheduleParams = {
 schoolId: number;
 };
 
-export type UpdateSchoolAttendanceScheduleBody = {
-  /** @minimum 0 */
-  revision: number;
-  schedule: SchoolAttendanceSchedule;
-  /**
-     * @minLength 3
-     * @maxLength 500
-     */
-  reason: string;
-};
-
 export type AssessSchoolAttendanceParams = {
 /**
  * @minimum 1
@@ -25385,16 +25440,25 @@ export type AssessSchoolAttendanceParams = {
 schoolId: number;
 };
 
-export type AssessSchoolAttendanceBody = {
-  /** @minimum 0 */
-  afterStudentId?: number;
-};
-
 export type AssessSchoolAttendance200 = {
   date: string;
   reviewed: number;
   created: number;
   nextAfterStudentId: number | null;
+  nextAfterEmployeeId?: number | null;
+  automaticallyAbsentStudents?: number;
+  automaticallyAbsentTeachers?: number;
+};
+
+export type GetAttendanceClosureParams = {
+/**
+ * @minimum 1
+ */
+schoolId: number;
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+date: string;
 };
 
 export type GetTelegramStatusParams = {

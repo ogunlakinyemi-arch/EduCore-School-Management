@@ -9,8 +9,11 @@ import type { SchoolAttendanceScheduleClosingByWeekday } from './schoolAttendanc
 import type { SchoolAttendanceScheduleClosuresItem } from './schoolAttendanceScheduleClosuresItem';
 import type { SchoolAttendanceScheduleExemptionsItem } from './schoolAttendanceScheduleExemptionsItem';
 import type { SchoolAttendanceScheduleRules } from './schoolAttendanceScheduleRules';
+import type { SchoolAttendanceScheduleStaffExemptionsItem } from './schoolAttendanceScheduleStaffExemptionsItem';
 
 export interface SchoolAttendanceSchedule {
+  /** Explicit setup approval; legacy schedules stay review-only until enabled with reviewed leave, calendar and offline signing support. */
+  automaticClosureEnabled?: boolean;
   timezone: string;
   /**
      * @items.minimum 1
@@ -41,5 +44,6 @@ export interface SchoolAttendanceSchedule {
   offlineMaxHours: number;
   closures: SchoolAttendanceScheduleClosuresItem[];
   exemptions: SchoolAttendanceScheduleExemptionsItem[];
+  staffExemptions?: SchoolAttendanceScheduleStaffExemptionsItem[];
   rules: SchoolAttendanceScheduleRules;
 }

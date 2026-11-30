@@ -100,7 +100,6 @@ import type {
   ApproveFeeRefundParams,
   ArchiveParentCommunicationThread200,
   AssessSchoolAttendance200,
-  AssessSchoolAttendanceBody,
   AssessSchoolAttendanceParams,
   AssignCapturedUidToStudent201,
   AssignCapturedUidToStudentBody,
@@ -111,9 +110,12 @@ import type {
   AssignTeacherClassParams,
   AssignTransportRouteStaffParams,
   AssistedNfcOptions,
+  AttendanceAssessmentInput,
+  AttendanceClosureSummary,
   AttendanceCorrectionInput,
   AttendanceDiscrepancy,
   AttendanceEvent,
+  AttendanceScheduleUpdate,
   AttendanceToday,
   AttributionConflictResolution,
   AuditLog,
@@ -375,6 +377,7 @@ import type {
   GetAdmissionApplicationParams,
   GetAdmissionPortalSettingsParams,
   GetAdvanceSubscriptionReadinessParams,
+  GetAttendanceClosureParams,
   GetChildAcademicContext200,
   GetChildAcademicContextParams,
   GetChildAcademicTimetableParams,
@@ -986,7 +989,6 @@ import type {
   UpdateFeeCategoryParams,
   UpdateFinanceSettingsParams,
   UpdateParentParams,
-  UpdateSchoolAttendanceScheduleBody,
   UpdateSchoolAttendanceScheduleParams,
   UpdateSchoolBrandingBody,
   UpdateSchoolCalendarEventBody,
@@ -4773,7 +4775,7 @@ export const getUpdateSchoolAttendanceScheduleUrl = (params: UpdateSchoolAttenda
   return stringifiedParams.length > 0 ? `/api/school/attendance/schedule?${stringifiedParams}` : `/api/school/attendance/schedule`
 }
 
-export const updateSchoolAttendanceSchedule = async (updateSchoolAttendanceScheduleBody: UpdateSchoolAttendanceScheduleBody,
+export const updateSchoolAttendanceSchedule = async (attendanceScheduleUpdate: AttendanceScheduleUpdate,
     params: UpdateSchoolAttendanceScheduleParams, options?: Parameters<typeof customFetch>[1]): Promise<SchoolAttendanceScheduleView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
@@ -4795,7 +4797,7 @@ return customFetch<SchoolAttendanceScheduleView>(getUpdateSchoolAttendanceSchedu
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(updateSchoolAttendanceScheduleBody)
+    body: JSON.stringify(attendanceScheduleUpdate)
   }
 );}
 
@@ -4833,9 +4835,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type UpdateSchoolAttendanceScheduleMutationResult = NonNullable<Awaited<ReturnType<typeof updateSchoolAttendanceSchedule>>>
-    export type UpdateSchoolAttendanceScheduleMutationBody = BodyType<UpdateSchoolAttendanceScheduleBody>
+    export type UpdateSchoolAttendanceScheduleMutationBody = BodyType<AttendanceScheduleUpdate>
     export type UpdateSchoolAttendanceScheduleMutationError = ErrorType<unknown>
-    export type UpdateSchoolAttendanceScheduleMutationVariables = {data: BodyType<UpdateSchoolAttendanceScheduleBody>;params: UpdateSchoolAttendanceScheduleParams}
+    export type UpdateSchoolAttendanceScheduleMutationVariables = {data: BodyType<AttendanceScheduleUpdate>;params: UpdateSchoolAttendanceScheduleParams}
 
     export const useUpdateSchoolAttendanceSchedule = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSchoolAttendanceSchedule>>, TError,UpdateSchoolAttendanceScheduleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -4864,7 +4866,7 @@ export const getAssessSchoolAttendanceUrl = (params: AssessSchoolAttendanceParam
 }
 
 export const assessSchoolAttendance = async (params: AssessSchoolAttendanceParams,
-    assessSchoolAttendanceBody?: AssessSchoolAttendanceBody, options?: Parameters<typeof customFetch>[1]): Promise<AssessSchoolAttendance200> => {
+    attendanceAssessmentInput?: AttendanceAssessmentInput, options?: Parameters<typeof customFetch>[1]): Promise<AssessSchoolAttendance200> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -4885,7 +4887,7 @@ return customFetch<AssessSchoolAttendance200>(getAssessSchoolAttendanceUrl(param
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(assessSchoolAttendanceBody)
+    body: JSON.stringify(attendanceAssessmentInput)
   }
 );}
 
@@ -4923,9 +4925,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type AssessSchoolAttendanceMutationResult = NonNullable<Awaited<ReturnType<typeof assessSchoolAttendance>>>
-    export type AssessSchoolAttendanceMutationBody = BodyType<AssessSchoolAttendanceBody> | undefined
+    export type AssessSchoolAttendanceMutationBody = BodyType<AttendanceAssessmentInput> | undefined
     export type AssessSchoolAttendanceMutationError = ErrorType<unknown>
-    export type AssessSchoolAttendanceMutationVariables = {params: AssessSchoolAttendanceParams;data?: BodyType<AssessSchoolAttendanceBody>}
+    export type AssessSchoolAttendanceMutationVariables = {params: AssessSchoolAttendanceParams;data?: BodyType<AttendanceAssessmentInput>}
 
     export const useAssessSchoolAttendance = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof assessSchoolAttendance>>, TError,AssessSchoolAttendanceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -4937,6 +4939,90 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getAssessSchoolAttendanceMutationOptions(options));
     }
+
+export const getGetAttendanceClosureUrl = (params: GetAttendanceClosureParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/school/attendance/closure?${stringifiedParams}` : `/api/school/attendance/closure`
+}
+
+/**
+ * @summary Read automatic attendance closure for an authorized School Admin or Owner
+ */
+export const getAttendanceClosure = async (params: GetAttendanceClosureParams, options?: Parameters<typeof customFetch>[1]): Promise<AttendanceClosureSummary> => {
+
+  return customFetch<AttendanceClosureSummary>(getGetAttendanceClosureUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAttendanceClosureQueryKey = (params?: GetAttendanceClosureParams,) => {
+    return [
+    `/api/school/attendance/closure`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAttendanceClosureQueryOptions = <TData = Awaited<ReturnType<typeof getAttendanceClosure>>, TError = ErrorType<unknown>>(params: GetAttendanceClosureParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAttendanceClosure>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAttendanceClosureQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAttendanceClosure>>> = ({ signal }) => getAttendanceClosure(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAttendanceClosure>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAttendanceClosureQueryResult = NonNullable<Awaited<ReturnType<typeof getAttendanceClosure>>>
+export type GetAttendanceClosureQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Read automatic attendance closure for an authorized School Admin or Owner
+ */
+
+export function useGetAttendanceClosure<TData = Awaited<ReturnType<typeof getAttendanceClosure>>, TError = ErrorType<unknown>>(
+ params: GetAttendanceClosureParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAttendanceClosure>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAttendanceClosureQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetTelegramStatusUrl = (params?: GetTelegramStatusParams,) => {
   const normalizedParams = new URLSearchParams();

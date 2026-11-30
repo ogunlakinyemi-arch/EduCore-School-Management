@@ -1,5 +1,6 @@
 import {z} from "zod";
 import type {OwnerAttendanceEvidence,OwnerAttendanceReport,OwnerAttendanceRow} from "@workspace/api-zod";
+import { effectiveAttendanceStatusSql } from "./attendance-cutoff-security";
 
 const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>{
   const date=new Date(`${s}T00:00:00Z`);
@@ -54,7 +55,7 @@ export function ownerAttendanceSql(type:"STUDENT"|"TEACHER"){
       COALESCE(ev.events,'[]'::jsonb) AS events
     FROM paged r LEFT JOIN LATERAL (
       SELECT jsonb_agg(jsonb_build_object('eventId',e.id,'eventType',e.event_type,
-        'source',e.identification_method,'status',e.attendance_status,'result',e.result,
+        'source',e.identification_method,'status',${effectiveAttendanceStatusSql("e")},'result',e.result,
         'at',e.occurred_at,'discrepancies',(SELECT COALESCE(jsonb_agg(jsonb_build_object(
           'kind',a.${student?"discrepancy_type":"kind"},'status',a.status)),'[]'::jsonb) FROM ${discrepancy} a
           WHERE a.school_id=$1 AND a.attendance_event_id=e.id))

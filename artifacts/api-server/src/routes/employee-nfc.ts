@@ -21,6 +21,9 @@ import {
   validEmployeeNfcIsoDate,
 } from "../lib/employee-nfc-policy";
 import { getStaffNfcEligibility } from "./staff-nfc-billing-service";
+import { readAttendanceSchedule, schoolClock, schoolLocalTimeInstant } from "../services/attendance-schedule";
+import { attendanceProofPayload, verifyAttendanceProof, checkAttendanceCutoff,
+  reconcileCutoffFromOffline, effectiveAttendanceStatusSql } from "../services/attendance-cutoff-security";
 
 type DbClient = {
   query: (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
@@ -837,7 +840,7 @@ router.get("/me/employee-nfc/attendance", run(async (req, res) => {
     `SELECT e.id,e.school_id AS "schoolId",e.employee_id AS "employeeId",
             CASE WHEN upper(p.employee_type)='TEACHER' THEN 'TEACHER' ELSE 'STAFF' END AS "personType",
             e.event_type AS "eventType",e.identification_method AS "identificationMethod",
-            e.attendance_status AS status,e.result,e.occurred_at AS "occurredAt",
+            ${effectiveAttendanceStatusSql("e")} AS status,e.result,e.occurred_at AS "occurredAt",
             e.device_id AS "deviceId",
             EXISTS(SELECT 1 FROM employee_nfc_attendance_discrepancies d
                     WHERE d.attendance_event_id=e.id AND d.school_id=e.school_id) AS discrepancy
@@ -871,7 +874,7 @@ router.get("/schools/:schoolId/employee-nfc/attendance/events", run(async (req, 
     `SELECT e.id,e.school_id AS "schoolId",e.employee_id AS "employeeId",
             CASE WHEN upper(p.employee_type)='TEACHER' THEN 'TEACHER' ELSE 'STAFF' END AS "personType",
             e.event_type AS "eventType",e.identification_method AS "identificationMethod",
-            e.attendance_status AS status,e.result,e.occurred_at AS "occurredAt",
+            ${effectiveAttendanceStatusSql("e")} AS status,e.result,e.occurred_at AS "occurredAt",
             e.device_id AS "deviceId",
             EXISTS(SELECT 1 FROM employee_nfc_attendance_discrepancies d
                     WHERE d.attendance_event_id=e.id AND d.school_id=e.school_id) AS discrepancy
@@ -882,7 +885,7 @@ router.get("/schools/:schoolId/employee-nfc/attendance/events", run(async (req, 
         AND ($2::int IS NULL OR e.employee_id=$2)
         AND ($3::date IS NULL OR e.occurred_at >= $3::date)
         AND ($4::date IS NULL OR e.occurred_at < ($4::date + INTERVAL '1 day'))
-        AND ($5::text IS NULL OR e.attendance_status=$5)
+        AND ($5::text IS NULL OR ${effectiveAttendanceStatusSql("e")}=$5)
       ORDER BY e.occurred_at DESC,e.id DESC
       LIMIT 500`,
     [schoolId, employeeId, from, to, status],
@@ -896,6 +899,10 @@ router.post("/devices/employee-nfc/attendance/events", run(async (req, res) => {
   const suppliedType = employeeNfcPersonType(req.body?.personType);
   const uid = String(req.body?.nfcUid ?? "").trim();
   const eventType = String(req.body?.eventType ?? "").toUpperCase();
+  const stableEventKey = req.body?.idempotencyKey;
+  if (stableEventKey !== undefined && (typeof stableEventKey !== "string" ||
+      stableEventKey.length < 8 || stableEventKey.length > 128))
+    throw new AuthError(400, "idempotencyKey must be a string between 8 and 128 characters");
   if (!suppliedType) throw new AuthError(400, "personType must be TEACHER or STAFF; student NFC ingestion is separate");
   if (!uid || uid.length > 160) throw new AuthError(400, "A valid nfcUid is required");
   if (!["SCHOOL_ENTRY", "SCHOOL_EXIT"].includes(eventType)) {
@@ -1001,6 +1008,47 @@ router.post("/devices/employee-nfc/attendance/events", run(async (req, res) => {
       throw new AuthError(409, "Duplicate employee NFC attendance event");
     }
     await assertEmployeeTermPaid(client, employeeId, device.schoolId);
+    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))",
+      [`attendance-schedule:${device.schoolId}`]);
+    const { schedule } = await readAttendanceSchedule(client, device.schoolId);
+    const eventDate = schoolClock(occurred, schedule.timezone).date;
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+      [`attendance-state:${device.schoolId}:${employeeId}:${eventDate}`]);
+    const eventKey = String(stableEventKey ?? "");
+    const dedupeKey = stableEventKey === undefined ? createHash("sha256")
+      .update(`${device.schoolId}:${employeeId}:${device.deviceId}:${uid.toUpperCase()}:${eventType}:${occurred.toISOString()}`)
+      .digest("hex") : `employee-device-idempotency:v1:${createHash("sha256")
+        .update(JSON.stringify([device.schoolId, device.deviceId, stableEventKey])).digest("hex")}`;
+    if (stableEventKey !== undefined) {
+      const previous = (await client.query(`SELECT id,employee_id AS "employeeId",nfc_card_id AS "cardId",
+        event_type AS "eventType",occurred_at AS "occurredAt",attendance_status AS status,result
+        FROM attendance_events WHERE school_id=$1 AND device_id=$2 AND dedupe_key=$3`,
+      [device.schoolId, device.deviceId, dedupeKey])).rows[0];
+      if (previous) {
+        if (Number(previous.employeeId) !== employeeId || Number(previous.cardId) !== Number(identity.rows[0].cardId) ||
+            previous.eventType !== eventType || new Date(previous.occurredAt).getTime() !== occurred.getTime() ||
+            previous.result !== "ACCEPTED")
+          throw new AuthError(409, "idempotencyKey was already used for a different employee attendance event",
+            "ATTENDANCE_IDEMPOTENCY_CONFLICT");
+        await client.query("COMMIT");
+        res.status(200).json({ ...previous, schoolId: device.schoolId, deviceId: device.deviceId,
+          personType: suppliedType, identificationMethod: "NFC" });
+        return;
+      }
+    }
+    const trustedOfflineProof = eventKey.length >= 8 && eventKey.length <= 128 && verifyAttendanceProof(
+      attendanceProofPayload({ schoolId: device.schoolId, deviceId: device.deviceId, employeeId,
+        occurredAt: occurred, eventType, method: "NFC", eventKey }),
+      req.header("X-Attendance-Signature"), req.header("X-Device-Credential"));
+    const cutoffAt = schoolLocalTimeInstant(eventDate, "10:00", schedule.timezone);
+    if (schedule.automaticClosureEnabled && Date.now() > cutoffAt.getTime() &&
+        occurred.getTime() <= cutoffAt.getTime() && !trustedOfflineProof)
+      throw new AuthError(409, "A signed pre-cutoff teacher device event is required; contact the School Admin for review.",
+        "ATTENDANCE_CUTOFF_OFFLINE_PROOF_REQUIRED");
+    const reconciledAbsenceId = await checkAttendanceCutoff(client, {
+      schoolId: device.schoolId, employeeId, date: eventDate, occurredAt: occurred,
+      eventType, trustedOfflineProof,
+    });
     const result = await client.query(
       `INSERT INTO attendance_events
          (school_id,student_id,employee_id,device_id,nfc_card_id,
@@ -1009,13 +1057,13 @@ router.post("/devices/employee-nfc/attendance/events", run(async (req, res) => {
        SELECT $1,NULL,$2,$3,$4,'NFC',$5,'ACCEPTED',
               CASE
                 WHEN $5='SCHOOL_ENTRY' AND st.entry_window_end IS NOT NULL
-                  AND ($6::timestamptz AT TIME ZONE 'Africa/Lagos')::time > st.entry_window_end
+                  AND ($6::timestamptz AT TIME ZONE $8)::time > st.entry_window_end
                   THEN 'LATE'
                 WHEN $5='SCHOOL_EXIT' AND st.exit_window_start IS NOT NULL
-                  AND ($6::timestamptz AT TIME ZONE 'Africa/Lagos')::time < st.exit_window_start
+                  AND ($6::timestamptz AT TIME ZONE $8)::time < st.exit_window_start
                   THEN 'LEFT_EARLY'
                 ELSE 'PRESENT' END,
-              ($6::timestamptz AT TIME ZONE 'Africa/Lagos')::date,$6,
+              ($6::timestamptz AT TIME ZONE $8)::date,$6,
               terms.academic_session_id,terms.id,$7
          FROM (SELECT school_id,entry_window_end,exit_window_start FROM attendance_settings
                 WHERE school_id=$1
@@ -1037,13 +1085,16 @@ router.post("/devices/employee-nfc/attendance/events", run(async (req, res) => {
       [
          device.schoolId, employeeId, device.deviceId, identity.rows[0].cardId,
          eventType, occurred.toISOString(),
-         createHash("sha256")
-           .update(`${device.schoolId}:${employeeId}:${device.deviceId}:${uid.toUpperCase()}:${eventType}:${occurred.toISOString()}`)
-           .digest("hex"),
+         dedupeKey,
+         schedule.timezone,
       ],
     );
     const event = result.rows[0];
     if (!event) throw new AuthError(409, "Duplicate employee NFC attendance event");
+    if (reconciledAbsenceId !== null) await reconcileCutoffFromOffline(client, {
+      schoolId: device.schoolId, absenceId: reconciledAbsenceId,
+      evidenceEventId: Number(event.id), deviceId: device.deviceId,
+    });
     await client.query(
       `UPDATE nfc_cards SET scans=scans+1,last_scan=$1,last_device_id=$2
         WHERE id=$3 AND school_id=$4 AND student_id IS NULL`,

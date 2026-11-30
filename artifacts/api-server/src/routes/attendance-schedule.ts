@@ -43,6 +43,13 @@ export function createAttendanceScheduleRouter(notify: AttendanceReviewNotice) {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`attendance-schedule:${id}`]);
       const prior = await readAttendanceSchedule(client, id);
       if (prior.revision !== body.data.revision) throw new AuthError(409, "Schedule changed; reload before saving");
+      // Legacy clients cannot erase reviewed staff leave or disable an existing closure policy by omission.
+      if (req.body?.schedule?.staffExemptions === undefined)
+        body.data.schedule.staffExemptions = prior.schedule.staffExemptions;
+      if (req.body?.schedule?.automaticClosureEnabled === undefined)
+        body.data.schedule.automaticClosureEnabled = prior.schedule.automaticClosureEnabled;
+      if (body.data.schedule.automaticClosureEnabled && body.data.schedule.absenceAssessment !== "10:00")
+        throw new AuthError(400, "Automatic attendance closure requires the 10:00 school-local cutoff");
       // Older clients must not silently erase per-day closing times.
       if (prior.schedule.closingByWeekday && !body.data.schedule.closingByWeekday) {
         const retained = attendanceScheduleSchema.safeParse({
