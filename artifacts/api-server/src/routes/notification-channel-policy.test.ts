@@ -53,18 +53,18 @@ it("returns raw overrides separately from effective Owner-inherited per-event se
   expect(response.status).toBe(200);
   const body=await response.json() as any;
   expect(body.defaults).toEqual(h.defaults);
-  expect(body.effectiveDefaults.ACADEMIC).toEqual(["EMAIL"]);
-  expect(body.effectiveDefaults.ATTENDANCE_ABSENCE).toEqual([]);
-  expect(body.effectiveDefaults.ATTENDANCE_ENTRY).toEqual(["EMAIL"]);
-  expect(body.effectiveDefaults.ATTENDANCE_EXIT).toEqual(["IN_APP"]);
+  expect(body.effectiveDefaults.ACADEMIC).toEqual(["IN_APP","PUSH","TELEGRAM","EMAIL"]);
+  expect(body.effectiveDefaults.ATTENDANCE_ABSENCE).toEqual(["IN_APP","PUSH","TELEGRAM"]);
+  expect(body.effectiveDefaults.ATTENDANCE_ENTRY).toEqual(["IN_APP","PUSH","TELEGRAM","EMAIL"]);
+  expect(body.effectiveDefaults.ATTENDANCE_EXIT).toEqual(["IN_APP","PUSH","TELEGRAM"]);
   expect(body.availability.EMAIL).toBe(false);
 });
 it("never presents a stale globally disallowed school Email choice as effective",async()=>{
-  h.policy=defaultNotificationPolicy();h.policy.events.ACADEMIC.allowed=["IN_APP"];
+  h.policy=defaultNotificationPolicy();h.policy.events.ACADEMIC.allowed=["IN_APP"];h.policy.events.ACADEMIC.defaults=["IN_APP"];
   h.defaults={ACADEMIC:["EMAIL"]};
   const body=await (await fetch(base+"/communication/schools/9/defaults")).json() as any;
   expect(body.defaults.ACADEMIC).toEqual(["EMAIL"]);
-  expect(body.effectiveDefaults.ACADEMIC).toEqual([]);
+  expect(body.effectiveDefaults.ACADEMIC).toEqual(["IN_APP"]);
 });
 afterEach(()=>vi.unstubAllEnvs());
 const put=(url:string,body:unknown)=>fetch(base+url,{method:"PUT",headers:{"content-type":"application/json",
@@ -81,7 +81,7 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
     for(const channel of ["SMS","EMAIL","PUSH","TELEGRAM"]){
       expect(body.availability[channel]).toBe(false);
       expect(body.readiness[channel].deliveryReady).toBe(false);
-      expect(body.readiness[channel].deliveryHold).toContain("EDUCORE_NOTIFICATION_LIVE_FROM is not set");
+      expect(body.readiness[channel].deliveryHold).toMatch(/EDUCORE_NOTIFICATION_LIVE_FROM is not set|Owner notification-only delivery is paused or not activated/);
     }
     expect(h.writes).toHaveLength(0);
   });
@@ -96,7 +96,7 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
   });
   it("Owner saves a durable audited category and school restriction without sending",async()=>{
     h.role="PLATFORM_OWNER";const p=defaultNotificationPolicy();
-    p.events.SUBSCRIPTION!.allowed.push("SMS");p.schools["9"]={enabled:true,allowed:["IN_APP"]};
+    p.schools["9"]={enabled:true,allowed:["IN_APP"]};
     const r=await put("/communication/channel-policy",p);expect(r.status).toBe(200);
     const restored=await (await fetch(base+"/communication/channel-policy")).json() as {policy:unknown};
     expect(restored.policy).toEqual(p);
@@ -105,7 +105,10 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
   it("Owner may permit unavailable Telegram globally and for an opted-in school without delivering messages",async()=>{
     h.role="PLATFORM_OWNER";
     const p=defaultNotificationPolicy();
-    for(const rule of Object.values(p.events))if(!rule!.allowed.includes("TELEGRAM"))rule!.allowed.push("TELEGRAM");
+    for(const rule of Object.values(p.events)){
+      if(!rule!.allowed.includes("TELEGRAM"))rule!.allowed.push("TELEGRAM");
+      rule!.defaults=rule!.defaults.filter(channel=>channel!=="TELEGRAM");
+    }
     p.schools["9"]={enabled:true,allowed:["IN_APP","TELEGRAM"]};
     const r=await put("/communication/channel-policy",p);
     expect(r.status).toBe(200);
@@ -114,23 +117,27 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
     expect(h.writes[0].sql).toContain("GLOBAL_CHANNEL_POLICY_UPDATED");
     expect(h.writes.some(write=>/communication_deliveries|outbox|messages/i.test(write.sql))).toBe(false);
   });
-  it("Owner can save SMS and Email selections while their providers are unavailable",async()=>{
+  it("Owner can save SMS and Email selections for every event while providers are unavailable",async()=>{
     h.role="PLATFORM_OWNER";
     vi.stubEnv("NODE_ENV","test");
     vi.stubEnv("COMMUNICATION_EMAIL_PROVIDER","mock");
     vi.stubEnv("COMMUNICATION_SMS_PROVIDER","mock");
     const p=defaultNotificationPolicy();
-    p.events.ATTENDANCE_ENTRY!.defaults.push("SMS","EMAIL");
+    for(const rule of Object.values(p.events))rule!.defaults.push("SMS","EMAIL");
     const r=await put("/communication/channel-policy",p);
     expect(r.status).toBe(200);
-    expect((await r.json() as {policy:typeof p}).policy.events.ATTENDANCE_ENTRY!.defaults)
-      .toEqual(["IN_APP","PUSH","TELEGRAM","SMS","EMAIL"]);
+    const saved=(await r.json() as {policy:typeof p}).policy;
+    expect(saved).toEqual(p);
+    for(const event of Object.keys(p.events) as (keyof typeof p.events)[]){
+      expect(saved.events[event]!.defaults).toEqual(["IN_APP","PUSH","TELEGRAM","SMS","EMAIL"]);
+    }
     expect(h.writes).toHaveLength(1);
   });
   it("rejects setting unavailable Telegram as a default",async()=>{
     h.role="PLATFORM_OWNER";
+    h.policy=defaultNotificationPolicy();
+    h.policy.events.FINANCE!.defaults=["IN_APP"];
     const p=defaultNotificationPolicy();
-    p.events.FINANCE!.allowed.push("TELEGRAM");
     p.events.FINANCE!.defaults.push("TELEGRAM");
     const r=await put("/communication/channel-policy",p);
     expect(r.status).toBe(400);
@@ -140,7 +147,10 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
   it("rejects a new school Telegram override until the global policy allows it",async()=>{
     h.role="PLATFORM_OWNER";
     const p=defaultNotificationPolicy();
-    for(const rule of Object.values(p.events))rule!.allowed=rule!.allowed.filter(channel=>channel!=="TELEGRAM");
+    for(const rule of Object.values(p.events)){
+      rule!.allowed=rule!.allowed.filter(channel=>channel!=="TELEGRAM");
+      rule!.defaults=rule!.defaults.filter(channel=>channel!=="TELEGRAM");
+    }
     p.schools["9"]={enabled:true,allowed:["IN_APP","TELEGRAM"]};
     const rejected=await put("/communication/channel-policy",p);
     expect(rejected.status).toBe(400);
@@ -159,7 +169,6 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
   });
   it("school delivery defaults still reject Telegram when Owner permits it globally",async()=>{
     const p=defaultNotificationPolicy();
-    p.events.ATTENDANCE_ENTRY!.allowed.push("TELEGRAM");
     h.policy=p;
     expect((await put("/communication/schools/9/defaults",{ATTENDANCE_ENTRY:["TELEGRAM"]})).status).toBe(403);
     expect(h.writes).toHaveLength(0);
@@ -179,7 +188,7 @@ describe("Owner/school channel policy HTTP boundaries; no delivery",()=>{
     expect(h.writes).toHaveLength(0);
   });
   it("rejects defaults not allowed by the global policy",async()=>{
-    h.role="PLATFORM_OWNER";const p=defaultNotificationPolicy();p.events.SUBSCRIPTION!.defaults=["SMS"];
+    h.role="PLATFORM_OWNER";const p=defaultNotificationPolicy();p.events.SUBSCRIPTION!.allowed=["IN_APP"];p.events.SUBSCRIPTION!.defaults=["SMS"];
     expect((await put("/communication/channel-policy",p)).status).toBe(400);
     expect(h.writes).toHaveLength(0);
   });

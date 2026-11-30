@@ -100,7 +100,7 @@ it("queues a non-financial guardian notice at D+7 through the real queue without
  expect(parseFinancialReminder(f.notifications[0].eventKey)).toMatchObject({kind:"GUARDIAN_NFC",entity:71,term:9,day:"2027-01-25"});
  expect(f.notifications[0].eventKey).toMatch(/^GUARDIAN_NFC_WEEKLY:/);
  expect(JSON.stringify(f.notifications)).not.toMatch(forbidden);
- expect([...f.deliveries].map(x=>x.split(":")[1]).sort()).toEqual(["EMAIL","IN_APP","PUSH","TELEGRAM"]);
+ expect([...f.deliveries].map(x=>x.split(":")[1]).sort()).toEqual(["IN_APP","PUSH","TELEGRAM"]);
  expect(f.calls.some(c=>/\b(?:INSERT INTO|UPDATE) fee_/.test(c.sql))).toBe(false);
 });
 it.each([0,1,2,3,4,5,6])("rejects grace day D+%s using that school's saved start",async day=>{
@@ -154,10 +154,10 @@ it("is idempotent per guardian/student/term/channel/day, with a separate Friday"
  f.guardians.push({studentId:71,schoolId:1,recipientUserId:5});
  const pool=poolFixture();
  await queueWeeklyFinancialReminders(pool,monday());await queueWeeklyFinancialReminders(pool,monday());
- expect(f.notifications).toHaveLength(2);expect(f.deliveries.size).toBe(8);
+  expect(f.notifications).toHaveLength(2);expect(f.deliveries.size).toBe(6);
  vi.setSystemTime(new Date("2027-01-29T08:00:00Z"));
  await queueWeeklyFinancialReminders(pool,new Date());expect(f.notifications).toHaveLength(4);
- expect(f.deliveries.size).toBe(16);
+  expect(f.deliveries.size).toBe(12);
 });
 it("honors the existing advisory lock, other weekdays and WAT rollover",async()=>{
  const pool=poolFixture();f.holdLock=true;
@@ -170,6 +170,7 @@ it("honors the existing advisory lock, other weekdays and WAT rollover",async()=
 });
 it.each([true,false,undefined])("requires explicit SMS consent and keeps standard Push selected despite retired preference %s",async enabled=>{
  const pool=poolFixture();
+ f.policy.events.NFC_REMINDER.defaults.push("SMS");
  f.preferences=[{channel:"EMAIL",enabled:false},{channel:"PUSH",enabled:false},{channel:"TELEGRAM",enabled:false},
   ...(enabled===undefined?[]:[{channel:"SMS",enabled}])];
  await queueWeeklyFinancialReminders(pool,monday());
@@ -221,6 +222,7 @@ it("rechecks scheduled day, free access, entitlement and guardian status on an e
 });
 it.each(["SMS","EMAIL"] as const)("delivers only the fixed non-financial %s payload using a mock adapter",async channel=>{
  const pool=poolFixture(),input=await notice(pool);
+ f.policy.events.NFC_REMINDER.defaults.push(channel);
  f.preferences=[{enabled:true}];
  f.dispatch={...input,id:42,channel,notificationId:1,email:"fixture@example.invalid",phone:"+2348011111111",
   schoolAuthorized:true,userStatus:"ACTIVE"};

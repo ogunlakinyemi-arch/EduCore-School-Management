@@ -128,7 +128,8 @@ describe('connected finance', () => {
     }finally{await dom.close();}
   });
   it('shows the network-wide commission records when All Schools is selected',()=>{
-    const data={...overview,owner:true,bro:false,blockers:[],schools:[{id:2,name:'Fictional School A'},{id:3,name:'Fictional School B'}],
+    const data={...overview,owner:true,bro:false,blockers:[],summary:{...overview.summary,studentCount:2,earnedMinor:30000},
+      schools:[{id:2,name:'Fictional School A'},{id:3,name:'Fictional School B'}],
       terms:[{id:21,schoolId:2,name:'Term A'},{id:31,schoolId:3,name:'Term B'}],
       entitlements:[overview.entitlements[0],{...overview.entitlements[0],key:'D:2',studentId:2,studentName:'Fictional Student B',
         schoolId:3,schoolName:'Fictional School B',termId:31,termName:'Term B'}]};
