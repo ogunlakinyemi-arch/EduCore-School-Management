@@ -51,7 +51,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import NotFound from '@/pages/not-found';
 import { PartnerNfcOwnerControl } from '@/pages/partner/nfc-owner-control';
 import FieldOperationsPage from '@/pages/partner/field-operations';
-import TermCommissionsPage from '@/pages/partner/term-commissions';
 import { broPrimaryNav, broSecondaryNav, isBroNavActive, visibleBroNav } from '@/pages/partner/bro-navigation';
 import { clearPayoutDraft, readPayoutDraft, savePayoutDraft, type PayoutDraft } from '@/lib/partner-payout-retry';
 
@@ -1090,12 +1089,12 @@ export default function PartnerManagement() {
 
       <Switch>
         <Route path="/partners" component={PartnersOverview} />
-        <Route path="/partners/term-commissions">{isOwner ? <ConnectedFinancePanel mode="owner" commissionsOnly /> : <NotFound />}</Route>
-        <Route path="/partners/payouts">{isOwner ? <><ConnectedFinancePanel mode="owner" commissionsOnly /><details><summary>Historical payout records</summary><PayoutsOverview /></details></> : <NotFound />}</Route>
+        <Route path="/partners/term-commissions">{isOwner ? <ConnectedFinancePanel mode="owner" ownerView="commissions" /> : <NotFound />}</Route>
+        <Route path="/partners/payouts">{isOwner ? <><ConnectedFinancePanel mode="owner" ownerView="payouts" /><details><summary>Historical payout records</summary><PayoutsOverview /></details></> : <NotFound />}</Route>
         <Route path="/partners/conflicts" component={AttributionConflicts} />
         <Route path="/partners/live-readiness">{isOwner ? <Redirect to="/partners" /> : <LiveReadinessPage />}</Route>
         <Route path="/partners/field-operations" component={FieldOperationsPage} />
-        <Route path="/partners/finance">{isOwner ? <ConnectedFinancePanel mode="owner" commissionsOnly /> : <NotFound />}</Route>
+        <Route path="/partners/finance">{isOwner ? <ConnectedFinancePanel mode="owner" ownerView="decisions" /> : <NotFound />}</Route>
         <Route path="/partners/:id">
           {params => <PartnerDetail id={Number(params.id)} />}
         </Route>

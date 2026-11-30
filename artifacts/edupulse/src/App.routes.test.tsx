@@ -73,9 +73,15 @@ describe('family and partner portal navigation', () => {
 describe('Platform Owner partner routes', () => {
   it('reaches the existing payout overview instead of the 404 fallback', () => {
     expect(managementSource).toContain('function PayoutsOverview()');
-    expect(managementSource).toMatch(/<Route path="\/partners\/payouts">\{isOwner \? <><ConnectedFinancePanel mode="owner" commissionsOnly \/>/);
+    expect(managementSource).toMatch(/<Route path="\/partners\/payouts">\{isOwner \? <><ConnectedFinancePanel mode="owner" ownerView="payouts" \/>/);
     expect(managementSource).toContain('<summary>Historical payout records</summary><PayoutsOverview />');
     expect(ownerRoutes.some(route=>matchRoute(parser,route,'/partners/payouts')[0])).toBe(true);
+  });
+
+  it('routes commissions and withdrawal decisions to separate Owner views', () => {
+    expect(managementSource).toContain('<Route path="/partners/term-commissions">{isOwner ? <ConnectedFinancePanel mode="owner" ownerView="commissions" />');
+    expect(managementSource).toContain('<Route path="/partners/finance">{isOwner ? <ConnectedFinancePanel mode="owner" ownerView="decisions" />');
+    expect(managementSource).toContain('<Route path="/partners/field-operations" component={FieldOperationsPage} />');
   });
 
   it('preserves the Partners overview and other Owner partner pages', () => {

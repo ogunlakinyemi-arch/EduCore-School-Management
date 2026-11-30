@@ -292,4 +292,72 @@ describe('connected finance', () => {
       entitlements:[{...overview.entitlements[0],available:false,state:'HELD'}]}};
     expect(renderToStaticMarkup(<ConnectedFinancePanel mode="owner"/>)).not.toContain('button-initiate-payout-D:1');
   });
+  it('keeps the Owner commissions, decisions and payout views separate',()=>{
+    const ownerData={...overview,owner:true,bro:false,blockers:[],summary:{...overview.summary,earnedMinor:15000,studentCount:1},
+      entitlements:[{...overview.entitlements[0],state:'REQUESTED',requestId:7,available:false}],
+      requests:[{id:7,partnerId:3,broName:'Fixture BRO',totalMinor:30000,availableMinor:0,requestableMinor:0,
+        bankDetails:{bankName:'Fictional Bank',accountName:'Fixture BRO',maskedAccountNumber:'****0001'},
+        createdAt:'2026-11-30T10:00:00.000Z',lines:[
+          {entitlementKey:'D:1',studentName:'Amaka Obi',state:'REQUESTED',reason:null},
+          {entitlementKey:'D:2',studentName:'Another student',state:'APPROVED',reason:'Reviewed and approved'},
+        ]}],
+      payouts:[
+        {id:51,entitlementKey:'D:1',state:'PENDING',amountMinor:15000,reference:'FIXTURE-PENDING',
+          partnerId:3,broName:'Fixture BRO',requestId:7,maskedAccountNumber:'****0001',bankFingerprint:'fixture-bank',
+          bankName:'Fictional Bank',accountName:'Fixture BRO',audit:[{state:'PENDING',actorId:1,at:'2026-11-30T10:00:00.000Z',action:'PAYOUT_INITIATE'}]},
+        {id:52,entitlementKey:'D:2',state:'PAID',amountMinor:15000,reference:'FIXTURE-PAID',
+          partnerId:3,broName:'Fixture BRO',requestId:7,maskedAccountNumber:'****0001',
+          paymentReference:'FIXTURE-TRANSFER',verificationMethod:'OWNER_REVIEWED_BANK_STATEMENT',
+          audit:[{state:'PENDING',actorId:1,at:'2026-11-29T10:00:00.000Z',action:'PAYOUT_INITIATE'},
+            {state:'PAID',actorId:1,at:'2026-11-30T10:00:00.000Z',action:'PAYOUT_RECORD_EXTERNAL'}]},
+      ]};
+    f.result={isLoading:false,isError:false,refetch:vi.fn(),data:ownerData};
+
+    const commissions=renderToStaticMarkup(<ConnectedFinancePanel mode="owner" ownerView="commissions"/>);
+    expect(commissions).toContain('owner-accruals');
+    expect(commissions).toContain('₦150.00');
+    expect(commissions).not.toContain('owner-requests');
+    expect(commissions).not.toContain('owner-payouts');
+    expect(commissions).not.toContain('button-approve-7:D:1');
+
+    const decisions=renderToStaticMarkup(<ConnectedFinancePanel mode="owner" ownerView="decisions"/>);
+    expect(decisions).toContain('owner-requests');
+    expect(decisions).toContain('Reviewed and approved');
+    expect(decisions).toContain('input-decide-reason-7:D:1');
+    expect(decisions).toContain('button-approve-7:D:1');
+    expect(decisions).not.toContain('owner-accruals');
+    expect(decisions).not.toContain('owner-payouts');
+    expect(decisions).not.toContain('button-initiate-payout-D:1');
+
+    const payouts=renderToStaticMarkup(<ConnectedFinancePanel mode="owner" ownerView="payouts"/>);
+    expect(payouts).toContain('owner-payouts');
+    expect(payouts).toContain('FIXTURE-PENDING');
+    expect(payouts).toContain('FIXTURE-PAID');
+    expect(payouts).toContain('button-reconcile-payout-51');
+    expect(payouts).not.toContain('button-reconcile-payout-52');
+    expect(payouts).toContain('button-recover-payout-52');
+    expect(payouts).toContain('Audit history');
+    expect(payouts).not.toContain('owner-accruals');
+    expect(payouts).not.toContain('owner-requests');
+  });
+  it('submits an Owner decision with its own request line and reason',async()=>{
+    const ownerData={...overview,owner:true,bro:false,blockers:[],requests:[{
+      id:71,partnerId:3,broName:'Fixture BRO',totalMinor:15000,createdAt:'2026-11-30T10:00:00.000Z',
+      lines:[{entitlementKey:'D:9',studentName:'Fixture student',state:'REQUESTED',reason:null}],
+    }]};
+    f.result={isLoading:false,isError:false,data:ownerData,refetch:vi.fn()};
+    f.mutateAsync.mockResolvedValue({state:'APPROVED'});
+    const dom=await ownerDom({mode:'owner',ownerView:'decisions'});
+    try{
+      await dom.render();
+      await dom.input('input-decide-reason-71:D:9','Reviewed against the request');
+      await dom.click('button-approve-71:D:9');
+      expect(f.mutateAsync).toHaveBeenCalledOnce();
+      expect(f.mutateAsync.mock.calls[0][0].data).toMatchObject({
+        action:'WITHDRAW_DECIDE',
+        payload:{requestId:71,entitlementKey:'D:9',decision:'APPROVED',reason:'Reviewed against the request'},
+      });
+      expect(f.mutateAsync.mock.calls[0][0].data.payload.key).toEqual(expect.any(String));
+    }finally{await dom.close();}
+  });
 });

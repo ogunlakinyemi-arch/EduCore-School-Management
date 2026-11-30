@@ -23,6 +23,13 @@ it.each(["PARTNER","SCHOOL_ADMIN","ACCOUNTANT","PARENT"])("rejects Owner-only ac
   key:"fictional_request_00001",reason:"Fictional reason"}});
  expect(res.statusCode).toBe(403);expect(calls.pool.connect).not.toHaveBeenCalled();
 });
+it.each(["PARTNER","SCHOOL_ADMIN","ACCOUNTANT","PARENT","TEACHER"])(
+ "rejects withdrawal-line decisions for non-Owners before touching the database (%s)",async role=>{
+  calls.pool.connect.mockClear();
+  const res=await invoke(role,{action:"WITHDRAW_DECIDE",payload:{requestId:7,entitlementKey:"D:9",
+   decision:"APPROVED",key:"fictional_decision_001",reason:"Reviewed fictional request"}});
+  expect(res.statusCode).toBe(403);expect(calls.pool.connect).not.toHaveBeenCalled();
+ });
 const assistanceHandler=(router as any).stack.find((l:any)=>l.route?.path==="/current-finance/school-assistance").route.stack[0].handle;
 it("accepts the Owner, coerces filter/page inputs and validates the returned request document",async()=>{
  const query=vi.fn(async(sql:string)=>{

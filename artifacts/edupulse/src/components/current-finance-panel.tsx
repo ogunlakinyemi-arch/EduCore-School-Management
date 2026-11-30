@@ -40,12 +40,13 @@ export function NoticeBar({ notice, onClose }: { notice: Notice; onClose: () => 
   </div>;
 }
 
-type PanelProps = { mode: Mode; schoolId?: number | null; ownerSelectedSchool?: boolean; commissionsOnly?:boolean };
+type OwnerView = 'commissions' | 'decisions' | 'payouts';
+type PanelProps = { mode: Mode; schoolId?: number | null; ownerSelectedSchool?: boolean; ownerView?: OwnerView };
 export function ConnectedFinancePanel(props:PanelProps) {
   const {user}=useUser();
-  return <FinancePanel key={`${user?.id??'anonymous'}:${props.mode}:${props.schoolId??'all'}`} {...props}/>;
+  return <FinancePanel key={`${user?.id??'anonymous'}:${props.mode}:${props.schoolId??'all'}:${props.ownerView??'all'}`} {...props}/>;
 }
-function FinancePanel({ mode, schoolId: fixedSchoolId, ownerSelectedSchool, commissionsOnly }: PanelProps) {
+function FinancePanel({ mode, schoolId: fixedSchoolId, ownerSelectedSchool, ownerView }: PanelProps) {
   const [schoolId, setSchoolId] = useState<number | undefined>(fixedSchoolId ?? undefined);
   const [termScope, setTermScope] = useState<{schoolId:number;termId:number}|null>(null);
   const effectiveSchool = fixedSchoolId ?? schoolId;
@@ -56,7 +57,12 @@ function FinancePanel({ mode, schoolId: fixedSchoolId, ownerSelectedSchool, comm
   const fin = useFinanceAction();
   const [notice, setNotice] = useState<Notice>(null);
 
-  const title = mode === 'bro' ? 'Your earnings & withdrawals' : mode === 'owner' ? 'BRO commissions & withdrawals' : 'Student subscriptions';
+  const title = mode === 'bro' ? 'Your earnings & withdrawals' : mode === 'owner'
+    ? ownerView === 'commissions' ? 'BRO commission ledger'
+      : ownerView === 'decisions' ? 'BRO withdrawal decisions'
+        : ownerView === 'payouts' ? 'BRO payout status & history'
+          : 'BRO commissions & withdrawals'
+    : 'Student subscriptions';
   const catalog:Pick<FinanceOverview,'schools'|'terms'>=isOverview(query.data)?query.data:{schools:[],terms:[]};
   const scopedTerms = catalog.terms.filter(t => t.schoolId === effectiveSchool);
   const scopeControls=mode!=='bro'&&<div className="grid gap-3 border-t border-[hsl(var(--border))] px-5 py-4 md:grid-cols-2 md:px-6">
@@ -80,9 +86,9 @@ function FinancePanel({ mode, schoolId: fixedSchoolId, ownerSelectedSchool, comm
 
   const shell = (body: ReactNode) => <div className="panel my-6 overflow-hidden" data-testid={`current-finance-${mode}`}>
     <header className="flex flex-wrap items-end justify-between gap-4 bg-[linear-gradient(120deg,hsl(var(--primary)/.06),transparent_60%)] p-5 md:p-6">
-      <div><div className="eyebrow">{mode==='school'?'School subscriptions':'Commission ledger'}</div>
+      <div><div className="eyebrow">{mode==='school'?'School subscriptions':ownerView==='decisions'?'Withdrawal decisions':ownerView==='payouts'?'Payout status':'Commission ledger'}</div>
         <h2 className="display-font mt-1 text-2xl font-bold">{title}</h2>
-        <p className={`mt-1 max-w-2xl text-xs leading-5 ${muted}`}>{mode==='school'?'Select students for one academic term. Selection is not payment.':'Accrual and approval are not payment. Transfers are completed outside EduCore.'}</p></div>
+        <p className={`mt-1 max-w-2xl text-xs leading-5 ${muted}`}>{mode==='school'?'Select students for one academic term. Selection is not payment.':ownerView==='commissions'?'Eligible verified student-term earnings accrue at ₦150 each; this ledger does not initiate a transfer.':ownerView==='decisions'?'Review each requested entitlement line and record a reason for every decision. Approval is not payment.':ownerView==='payouts'?'Review payout status and retained audit history. Transfers are completed outside EduCore and must be independently verified.':'Accrual and approval are not payment. Transfers are completed outside EduCore.'}</p></div>
       <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching} testId={`button-refresh-finance-${mode}`}><RefreshCw size={14} className={query.isFetching ? 'animate-spin' : ''} />Refresh</Button>
     </header>
     <NoticeBar notice={notice} onClose={() => setNotice(null)} />
@@ -114,13 +120,13 @@ function FinancePanel({ mode, schoolId: fixedSchoolId, ownerSelectedSchool, comm
       <div className="flex items-center gap-2 font-bold"><CircleAlert size={15} />{mode==='school'?'Payment availability':'Financial safeguards'}</div>
       {mode==='school'?<p className="mt-1 text-xs">Payment availability is restricted. Existing records are unchanged.</p>:
         <ul className="mt-1 list-disc pl-5 text-xs">{data.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul>}</div>}
-    {mode!=='school'&&<SummaryLedger data={data} mode={mode} />}
+    {mode!=='school'&&(mode!=='owner'||!ownerView||ownerView==='commissions')&&<SummaryLedger data={data} mode={mode} />}
     {mode === 'bro' && <BroWithdraw {...ctx} />}
-    {mode === 'owner' && <OwnerAccruals data={data}/>}
-    {mode === 'owner' && <OwnerDecisions {...ctx} />}
-    {mode === 'owner' && <OwnerPayouts {...ctx} />}
-    {mode !== 'bro' && !commissionsOnly && <BulkCollections key={`${effectiveSchool}:${termId}`} {...ctx} schoolId={effectiveSchool} termId={termId} terms={scopedTerms} setTermId={setTermId} readOnly={!effectiveSchool} />}
-    {mode !== 'bro' && !commissionsOnly && <PaymentsAndRefunds {...ctx} owner={mode==='owner'&&data.owner} />}
+    {mode === 'owner' && (!ownerView||ownerView==='commissions') && <OwnerAccruals data={data}/>}
+    {mode === 'owner' && (!ownerView||ownerView==='decisions') && <OwnerDecisions {...ctx} />}
+    {mode === 'owner' && (!ownerView||ownerView==='payouts') && <OwnerPayouts {...ctx} />}
+    {mode !== 'bro' && !ownerView && <BulkCollections key={`${effectiveSchool}:${termId}`} {...ctx} schoolId={effectiveSchool} termId={termId} terms={scopedTerms} setTermId={setTermId} readOnly={!effectiveSchool} />}
+    {mode !== 'bro' && !ownerView && <PaymentsAndRefunds {...ctx} owner={mode==='owner'&&data.owner} />}
   </>);
 }
 

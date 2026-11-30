@@ -8,9 +8,9 @@ const BACKEND_CODES = ['COLLECTION_ROLLOUT', 'MERCHANT_CONFIG', 'HTTPS_ENDPOINTS
 const check = (code: string, status: string) => ({ code, label: code, status, detail: 'd' });
 
 describe('BRO navigation compatibility', () => {
-  it('removes redundant Owner finance configuration without changing BRO portal navigation', () => {
+  it('exposes the separate Owner finance workflows in BRO navigation', () => {
     const all = visibleBroNav([...broPrimaryNav, ...broSecondaryNav], { isOwner: true, dev: true }).map(i => i.href);
-    expect(all.sort()).toEqual(['/partners', '/partners/conflicts', '/partners/field-operations']);
+    expect(all.sort()).toEqual(['/partners', '/partners/conflicts', '/partners/field-operations', '/partners/finance', '/partners/payouts', '/partners/term-commissions']);
     expect(broPrimaryNav.map(i => i.href)).toEqual(['/partners', '/partners/term-commissions', '/partners/finance', '/partners/payouts', '/partners/field-operations']);
   });
   it('keeps owner-only and dev-only gating', () => {
