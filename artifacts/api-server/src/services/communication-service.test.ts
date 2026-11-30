@@ -4,6 +4,11 @@ import type {
   CommunicationProviderAdapters,
   ProviderSendResult,
 } from "./communication-providers";
+const teacherPeriodGate = vi.hoisted(() => ({ check: vi.fn(async () => true) }));
+vi.mock("./teacher-period-notifications", () => ({
+  teacherPeriodPrefix: "TEACHER_PERIOD:",
+  teacherPeriodStillCurrent: teacherPeriodGate.check,
+}));
 import {
   dispatchCommunicationDeliveries,
   emitDomainParentEvent,
@@ -153,6 +158,51 @@ describe("teacher period channel gating",()=>{
     const inserted=calls.filter(c=>c.sql.includes("INSERT INTO communication_deliveries"))
       .map(c=>c.sql.includes("'IN_APP'")?"IN_APP":c.values?.[1]);
     expect(inserted).toEqual(expected);
+  });
+});
+
+describe("teacher period Email delivery freshness",()=>{
+  it("dispatches selected teacher-period Email only after the current timetable check",async()=>{
+    teacherPeriodGate.check.mockClear();
+    teacherPeriodGate.check.mockResolvedValue(true);
+    const record={id:42,channel:"EMAIL",notificationId:33,recipientUserId:17,schoolId:9,
+      subjectStudentId:null,subjectClassId:654,category:"ACADEMIC",
+      eventKey:"TEACHER_PERIOD:60:2026-11-09:BEFORE",subject:"Teaching period starts in five minutes",
+      body:"Maths · Year 1 · 2026-11-09 · 08:00–08:45 Africa/Lagos.",email:"teacher@example.test",
+      phone:null,schoolAuthorized:true,userStatus:"ACTIVE"};
+    const {pool,calls}=dispatchPool({channel:"EMAIL",record,policy:selectedEmailPolicy(),
+      schoolChoices:{ACADEMIC:["EMAIL"]}});
+    const send=vi.fn(async()=>({provider:"mock-email",channel:"email" as const,status:"SIMULATED" as const,
+      accepted:false,delivered:false}));
+    const result=await dispatchCommunicationDeliveries(pool,1,{channels:["EMAIL"],providers:{
+      sms:{provider:"mock-sms",channel:"sms",send:vi.fn()},
+      email:{provider:"mock-email",channel:"email",send},
+    }});
+    expect(teacherPeriodGate.check).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({simulated:1,accepted:0,delivered:0});
+    expect(calls.some(call=>call.sql.includes("OWNER_CHANNEL_POLICY"))).toBe(false);
+  });
+  it("cancels a queued teacher-period Email when timetable freshness fails",async()=>{
+    teacherPeriodGate.check.mockClear();
+    teacherPeriodGate.check.mockResolvedValue(false);
+    const record={id:42,channel:"EMAIL",notificationId:33,recipientUserId:17,schoolId:9,
+      subjectStudentId:null,subjectClassId:654,category:"ACADEMIC",
+      eventKey:"TEACHER_PERIOD:60:2026-11-09:BEFORE",subject:"Teaching period starts in five minutes",
+      body:"Maths · Year 1 · 2026-11-09 · 08:00–08:45 Africa/Lagos.",email:"teacher@example.test",
+      phone:null,schoolAuthorized:true,userStatus:"ACTIVE"};
+    const {pool,calls}=dispatchPool({channel:"EMAIL",record,policy:selectedEmailPolicy(),
+      schoolChoices:{ACADEMIC:["EMAIL"]}});
+    const send=vi.fn(async()=>({provider:"mock-email",channel:"email" as const,status:"SIMULATED" as const,
+      accepted:false,delivered:false}));
+    const result=await dispatchCommunicationDeliveries(pool,1,{channels:["EMAIL"],providers:{
+      sms:{provider:"mock-sms",channel:"sms",send:vi.fn()},
+      email:{provider:"mock-email",channel:"email",send},
+    }});
+    expect(teacherPeriodGate.check).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    expect(result.skipped).toBe(1);
+    expect(calls.some(call=>call.sql.includes("TIMETABLE_CHANGED_OR_EXPIRED"))).toBe(true);
   });
 });
 

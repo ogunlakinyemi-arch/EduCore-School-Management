@@ -1,6 +1,7 @@
 import {familyChildSchoolScope} from "../lib/family-child-school-scope";
 import {publishedSchoolInvoiceSql} from "./school-fee-carry-forward";
-import {financialSnapshot,parseFinancialReminder,guardianNfcReminderContent} from "./financial-reminder-policy";
+import {financialScheduleDay,financialSnapshot,parseFinancialReminder,guardianNfcReminderContent} from "./financial-reminder-policy";
+import {readAttendanceSchedule} from "./attendance-schedule";
 import {readSchoolSubscription} from "./subscription-enforcement";
 import {readStaffSubscriptionAccess} from "./staff-subscription-access";
 import {readManualSchoolState} from "./school-subscription-lock";
@@ -83,8 +84,12 @@ export async function staffNfcReminderSnapshot(db:Db,schoolId:number,employeeId:
  * cancels the stale delivery; history is retained. */
 export async function financialReminderStillCurrent(db:Db,record:FinancialReminderRecord,now=new Date()){
  const event=parseFinancialReminder(record.eventKey);
- if(!event||event.day!==lagosDate(now)||record.schoolId===null)return false;
+ if(!event||record.schoolId===null)return false;
  const schoolId=Number(record.schoolId),userId=Number(record.recipientUserId);
+ const currentDay=event.kind==="FEE"
+  ?financialScheduleDay(now,(await readAttendanceSchedule(db,schoolId)).schedule.timezone)
+  :financialScheduleDay(now,"Africa/Lagos");
+ if(event.day!==currentDay)return false;
  if(event.kind==="GUARDIAN_NFC"){
   if(Number(record.subjectStudentId)!==event.entity||record.subjectClassId!=null
    ||record.category!==guardianNfcReminderContent.category||record.subject!==guardianNfcReminderContent.subject

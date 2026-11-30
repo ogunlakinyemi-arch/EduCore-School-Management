@@ -437,7 +437,7 @@ export async function queueCommunicationNotification(
   const mappedEvent = notificationEvent(input.category,input.eventKey);
   const schoolChoices = input.schoolId === null ? undefined : (await client.query<{defaults:Record<string,CommunicationDeliveryChannel[]>}>(
     `SELECT communication_defaults AS defaults FROM schools WHERE id=$1`,[input.schoolId])).rows[0]?.defaults;
-  const effective = parseFinancialReminder(input.eventKey)?financialReminderSelectedChannels(ownerPolicy,mappedEvent):
+  const effective = parseFinancialReminder(input.eventKey)?financialReminderSelectedChannels(ownerPolicy,mappedEvent,input.schoolId,schoolChoices):
     effectiveNotificationChannels(ownerPolicy, mappedEvent, input.schoolId, schoolChoices);
   // Automatic triggers use saved selections, not hardcoded channel hints.
   // Explicit campaign selections may narrow, never expand, the effective set.
@@ -1055,7 +1055,7 @@ export async function dispatchCommunicationDeliveries(
       continue;
     }
     if (record.eventKey?.startsWith(teacherPeriodPrefix)
-      && (!["PUSH","TELEGRAM"].includes(delivery.channel) || !await teacherPeriodStillCurrent(pool,record,now()))) {
+      && (!["PUSH","TELEGRAM","EMAIL"].includes(delivery.channel) || !await teacherPeriodStillCurrent(pool,record,now()))) {
       await pool.query(`UPDATE communication_deliveries SET status='CANCELLED',error_code='TIMETABLE_CHANGED_OR_EXPIRED',
         last_error='Teacher period is no longer current',updated_at=$2 WHERE id=$1 AND status='PROCESSING'`,
         [delivery.id,normalizedDate(now())]);
@@ -1097,7 +1097,8 @@ export async function dispatchCommunicationDeliveries(
     const schoolChoices=record.schoolId===null?undefined:(await pool.query<{defaults:Record<string,string[]>}>(
       `SELECT communication_defaults AS defaults FROM schools WHERE id=$1`,[record.schoolId])).rows[0]?.defaults;
     const currentPolicy=await loadNotificationPolicy(pool);
-    const effectiveChannels=parseFinancialReminder(record.eventKey)?financialReminderSelectedChannels(currentPolicy,dispatchEvent):
+    const effectiveChannels=parseFinancialReminder(record.eventKey)?financialReminderSelectedChannels(currentPolicy,dispatchEvent,
+      record.schoolId===null?null:Number(record.schoolId),schoolChoices):
       effectiveNotificationChannels(currentPolicy, dispatchEvent,
         record.schoolId === null ? null : Number(record.schoolId), schoolChoices);
     if (!effectiveChannels.includes(delivery.channel)) {

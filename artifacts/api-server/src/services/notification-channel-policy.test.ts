@@ -55,6 +55,17 @@ describe("Owner notification channel governance",()=>{
     await expect(loadNotificationPolicy(fixture({policy:{bad:"policy"}}).db)).rejects.toThrow();
     expect(allowedNotificationChannels(defaultNotificationPolicy(),"unknown",9)).toEqual([]);
   });
+  it("reloads independently saved Email and SMS selections without changing other events",async()=>{
+    const saved=defaultNotificationPolicy();
+    saved.events.FINANCE!.defaults.push("EMAIL","SMS");
+    saved.events.ACCOUNT!.defaults.push("EMAIL");
+    const loaded=await loadNotificationPolicy(fixture({policy:saved}).db);
+    expect(loaded.events.FINANCE!.defaults).toContain("EMAIL");
+    expect(loaded.events.FINANCE!.defaults).toContain("SMS");
+    expect(loaded.events.ACCOUNT!.defaults).toContain("EMAIL");
+    expect(loaded.events.ACCOUNT!.defaults).not.toContain("SMS");
+    expect(loaded.events.PAYMENT!.defaults).toEqual(["IN_APP","PUSH","TELEGRAM"]);
+  });
   it("rejects defaults outside Owner allowed channels",()=>{
     const p=defaultNotificationPolicy();p.events.FINANCE!.allowed=["IN_APP"];p.events.FINANCE!.defaults=["SMS"];
     expect(notificationPolicySchema.safeParse(p).success).toBe(false);
@@ -88,13 +99,20 @@ describe("Owner notification channel governance",()=>{
     p.schools["9"].enabled=false;
     expect(effectiveNotificationChannels(p,"ACADEMIC",9)).toEqual([]);
   });
-  it("keeps Email and SMS selections separate, including the fixed reminder schedule",()=>{
+  it("keeps Email and SMS selections separate and respects school reminder selections",()=>{
     const p=defaultNotificationPolicy();
     p.events.ACADEMIC!.defaults.push("EMAIL");
     expect(effectiveNotificationChannels(p,"ACADEMIC",9)).toContain("EMAIL");
     expect(effectiveNotificationChannels(p,"ACADEMIC",9,{ACADEMIC:[]})).not.toContain("EMAIL");
-    expect(financialReminderSelectedChannels(p,"NFC_REMINDER")).toEqual(["IN_APP","TELEGRAM","PUSH","SMS","EMAIL"]);
+    expect(financialReminderSelectedChannels(p,"NFC_REMINDER")).toEqual(["IN_APP","PUSH","TELEGRAM"]);
+    p.events.NFC_REMINDER!.defaults.push("EMAIL","SMS");
+    expect(financialReminderSelectedChannels(p,"NFC_REMINDER",9)).toEqual(["IN_APP","PUSH","TELEGRAM","EMAIL","SMS"]);
+    expect(financialReminderSelectedChannels(p,"NFC_REMINDER",9,{NFC_REMINDER:["EMAIL"]}))
+      .toEqual(["IN_APP","PUSH","TELEGRAM","EMAIL"]);
+    p.schools["9"]={enabled:false,allowed:[]};
+    expect(financialReminderSelectedChannels(p,"NFC_REMINDER",9)).toEqual([]);
     p.events.NFC_REMINDER!.allowed=["IN_APP"];
-    expect(financialReminderSelectedChannels(p,"NFC_REMINDER")).toEqual(["IN_APP"]);
+    delete p.schools["9"];
+    expect(financialReminderSelectedChannels(p,"NFC_REMINDER",9)).toEqual(["IN_APP"]);
   });
 });

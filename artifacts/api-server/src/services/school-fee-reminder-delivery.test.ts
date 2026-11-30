@@ -15,34 +15,38 @@ function input(){
   link:"/parent/fees/321",eventKey:financialReminderScope("2027-01-25","FEE",44,7)+feeReminderDigest(row()),
   channels:[...financialReminderChannels],useSchoolDefaults:false};
 }
-function fixture(){
+function fixture(channel:"SMS"|"EMAIL"="SMS"){
  const f={live:row() as any,preferences:[] as {channel:string;enabled:boolean}[],policy:defaultNotificationPolicy(),
+  channel,
   authorized:true,claimed:false,calls:[] as {sql:string;values:any[]}[]};
+ f.policy.events.FINANCE!.defaults.push("EMAIL","SMS");
  const query=vi.fn(async(sql:string,values:any[]=[])=>{
   f.calls.push({sql,values});
   if(sql.startsWith(guardianSchoolFeeSql))return {rows:f.live?[f.live]:[]};
   if(sql.includes("FROM audit_logs"))return {rows:[{policy:f.policy}]};
-  if(sql.includes("SELECT communication_defaults"))return {rows:[{defaults:{FINANCE:[]}}]};
+   if(sql.includes("SELECT communication_defaults"))return {rows:[{defaults:{FINANCE:["EMAIL","SMS"]}}]};
   if(sql.includes("SELECT u.id")&&sql.includes("FROM app_users u"))return {rows:f.authorized?[{id:17,isParent:true}]:[]};
   if(sql.includes("FROM students subject")&&!sql.includes("FROM communication_deliveries d"))return {rows:f.authorized?[{id:321}]:[]};
   if(sql.includes("FROM communication_preferences"))return {rows:f.preferences.filter(p=>!/channel\s*=\s*'SMS'/.test(sql)||p.channel==="SMS")};
   if(sql.includes("INSERT INTO communication_notifications"))return {rows:[{id:51}]};
   if(sql.includes("RETURNING d.id, d.channel, d.attempts")){
-   if(f.claimed||!values[3]?.includes("SMS"))return {rows:[]};f.claimed=true;return {rows:[{id:42,channel:"SMS",attempts:1}]};
+    if(f.claimed||!values[3]?.includes(f.channel))return {rows:[]};f.claimed=true;return {rows:[{id:42,channel:f.channel,attempts:1}]};
   }
   if(sql.includes("FROM communication_deliveries d"))return {rows:[{...input(),id:42,notificationId:51,
-   subjectClassId:null,channel:"SMS",phone:"+2348000000000",email:"fixture@example.invalid",
+    subjectClassId:null,channel:f.channel,phone:"+2348000000000",email:"fixture@example.invalid",
    schoolAuthorized:f.authorized,userStatus:"ACTIVE"}]};
   return {rows:[]};
  });
  const pool={query,connect:async()=>({query,release:vi.fn()})} as any;
  const send=vi.fn(async()=>({provider:"fictional-no-network",channel:"sms" as const,status:"SIMULATED" as const,
   accepted:false,delivered:false}));
+  const emailSend=vi.fn(async()=>({provider:"fictional-no-network",channel:"email" as const,status:"SIMULATED" as const,
+   accepted:false,delivered:false}));
  const providers={sms:{provider:"fictional-no-network",channel:"sms" as const,send},
-  email:{provider:"fictional-email",channel:"email" as const,send:vi.fn()}};
+   email:{provider:"fictional-email",channel:"email" as const,send:emailSend}};
  const channels=()=>f.calls.filter(c=>c.sql.includes("INSERT INTO communication_deliveries"))
   .map(c=>c.sql.includes("'IN_APP'")?"IN_APP":c.values[1]);
- return {f,pool,providers,send,channels};
+  return {f,pool,providers,send,emailSend,channels};
 }
 beforeEach(()=>{
  vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(now());vi.stubEnv("REPLIT_DEPLOYMENT","");
@@ -92,6 +96,21 @@ it("routes a fresh authorized and consented fee reminder through the existing en
  const result=await dispatchCommunicationDeliveries(t.pool,5,{providers:t.providers,now});
  expect(t.send).toHaveBeenCalledTimes(1);
  expect(result).toMatchObject({simulated:1,accepted:0,delivered:0});
+});
+it("queues and dispatches Email independently through the injected no-network adapter",async()=>{
+  const t=fixture("EMAIL");t.f.preferences=[{channel:"EMAIL",enabled:true}];
+  await queueCommunicationNotification(t.pool,input());
+  expect(t.channels()).toContain("EMAIL");
+  const result=await dispatchCommunicationDeliveries(t.pool,5,{providers:t.providers,now});
+  expect(t.emailSend).toHaveBeenCalledTimes(1);
+  expect(t.send).not.toHaveBeenCalled();
+  expect(result).toMatchObject({simulated:1,accepted:0,delivered:0});
+});
+it("does not queue Email after the recipient opts out",async()=>{
+  const t=fixture("EMAIL");t.f.preferences=[{channel:"EMAIL",enabled:false}];
+  await queueCommunicationNotification(t.pool,input());
+  expect(t.channels()).not.toContain("EMAIL");
+  expect(t.emailSend).not.toHaveBeenCalled();
 });
 it("leaves unavailable SMS unclaimed instead of attempting or exhausting it",async()=>{
  const t=fixture();vi.stubEnv("BULKSMSNIGERIA_API_TOKEN","");

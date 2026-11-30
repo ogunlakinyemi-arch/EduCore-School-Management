@@ -97,11 +97,20 @@ export function effectiveNotificationChannels(
   return [...new Set([...defaultOnNotificationChannels, ...selected])]
     .filter((c): c is PolicyChannel => allowed.includes(c as PolicyChannel));
 }
-/** Fixed schedule ignores school campaign selections, never the Owner ceiling
- * or operational delivery pause. Saved settings are not rewritten. */
-export function financialReminderSelectedChannels(policy:NotificationChannelPolicy,event:string):PolicyChannel[]{
- const ceiling=policy.events[event as keyof typeof policy.events]?.allowed??[];
- return financialReminderChannels.filter(c=>ceiling.includes(c));
+/** Fixed financial reminders honor Owner and school selections without changing
+ * the existing campaign policy or operational delivery controls. */
+export function financialReminderSelectedChannels(policy:NotificationChannelPolicy,event:string,
+ schoolId:number|null=null,schoolDefaults?:Record<string,readonly string[]>):PolicyChannel[]{
+ const selected=schoolDefaults?.[event]
+  ??policy.events[event as keyof typeof policy.events]?.defaults
+  ??[];
+ const school=schoolId===null?undefined:policy.schools[String(schoolId)];
+ const allowed=school?.enabled===false?[]:
+  (policy.events[event as keyof typeof policy.events]?.allowed??[])
+   .filter(channel=>!school||school.allowed.includes(channel));
+ return [...new Set([...defaultOnNotificationChannels,...selected])]
+  .filter((channel):channel is PolicyChannel=>financialReminderChannels.includes(channel as typeof financialReminderChannels[number])
+    &&allowed.includes(channel as PolicyChannel));
 }
 export function notificationChannelAvailability(env:NodeJS.ProcessEnv=process.env):Record<PolicyChannel,boolean>{
   if (!notificationLaunchBoundary(env).allowed || developmentPaymentNotificationsSuppressed(env)) {

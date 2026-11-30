@@ -56,7 +56,7 @@ export function periodNotices(period: Period, timezone: string, now: Date, dispa
       eventKey: `${teacherPeriodPrefix}${period.id}:${period.date}:${trigger}`,
       subject: trigger === "BEFORE" ? "Teaching period starts in five minutes" : "Teaching period ended",
       body: `${period.subject} · ${period.className}${period.section ? ` (${period.section})` : ""} · ${period.date} · ${time}. Scheduled ${trigger === "BEFORE" ? "start" : "end"}: ${trigger === "BEFORE" ? period.startTime.slice(0,5) : period.endTime.slice(0,5)}.`,
-      link: null, channels: ["IN_APP", "PUSH", "TELEGRAM"] as Array<"IN_APP" | "PUSH" | "TELEGRAM">,
+      link: null, channels: ["IN_APP", "PUSH", "TELEGRAM", "EMAIL"] as Array<"IN_APP" | "PUSH" | "TELEGRAM" | "EMAIL">,
       useSchoolDefaults: false,
     }];
   });
@@ -68,7 +68,7 @@ async function currentNotices(db: CommunicationQueryClient, schoolId: number, no
   return result.rows.flatMap(period => periodNotices(period,schedule.timezone,now,dispatch));
 }
 
-/** Recheck timetable, assignment, calendar, timezone and expiry on every push attempt.
+/** Recheck timetable, assignment, calendar, timezone and expiry on every transport attempt.
  * No backlog replay after a cancelled/changed period or a held worker resumes. */
 export async function teacherPeriodStillCurrent(db: CommunicationQueryClient, record: {
   eventKey: string | null; schoolId: number | string | null; recipientUserId: number | string;

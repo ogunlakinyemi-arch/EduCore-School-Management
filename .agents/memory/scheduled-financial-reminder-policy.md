@@ -3,10 +3,11 @@ name: Scheduled financial reminders
 description: Fixed weekly school-fee and NFC reminders, carry-forward debt and disclosure boundaries.
 ---
 
-Monday and Friday reminders use WAT and are a fixed platform rule, not a
-school campaign requiring approval or a per-school reminder switch. Deliver
-through the existing configured/consented channels independently; preserve
-Owner ceilings, global launch holds, operational pauses and opt-outs.
+Ordinary school-fee reminders run on Monday and Friday in each school's saved
+attendance-schedule timezone. Other fixed financial/NFC reminders retain the
+Monday/Friday WAT schedule. Use the existing Owner and school channel selections
+without a new campaign switch; preserve configured/consented channels, Owner
+ceilings, global launch holds, operational pauses and opt-outs.
 
 Guardians' financial reminders show only positive live balances on their own school's published
 invoices for currently linked children. Internal student remittance, platform
@@ -37,13 +38,16 @@ new term, apply NFC grace to ordinary fees, reset a balance or silently move
 explicit invoice/line allocations. Preserve discounts, waivers, refunds and
 reversals through the existing accounting authority.
 
-**Why:** The user explicitly requested this combined business behavior while
-prohibiting a second notification/debt engine and preserving financial history.
-The later guardian correction expressly permits a contact-school NFC notice,
-not disclosure or collection of the school's confidential platform obligation.
+**Why:** The user explicitly requested school-local timing and school channel
+preferences for ordinary fee reminders while retaining the WAT schedule for
+other financial notices. The later guardian correction expressly permits a
+contact-school NFC notice, not disclosure or collection of the school's
+confidential platform obligation.
 
-**How to apply:** Recheck recipients, published charges, current balances and
-scheduled-day freshness before external attempts. Preserve durable duplicate
-protection, independent channels, bounded retry and ambiguous-send handling.
+**How to apply:** Use the saved attendance schedule only for ordinary fee
+reminder day calculation and dispatch freshness; keep other financial dates in
+WAT. Recheck recipients, published charges and current balances before external
+attempts. Preserve durable duplicate protection, independent channels, bounded
+retry and ambiguous-send handling.
 Implementation permission never authorizes real messages, application database
 access, migrations, provider calls, settings changes, deployment or publication.
